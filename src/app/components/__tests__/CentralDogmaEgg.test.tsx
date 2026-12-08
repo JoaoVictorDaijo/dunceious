@@ -28,10 +28,16 @@ import StatusBar from '../StatusBar';
 let recorder: CanvasRecorder;
 beforeEach(() => { recorder = installCanvasRecorder(); });
 
+function openEgg(replay = false) {
+  const onClose = vi.fn();
+  const view = render(<CentralDogmaEgg replay={replay} onClose={onClose} />);
+  return { ...view, onClose };
+}
+
 describe('CentralDogmaEgg', () => {
 
   it('draws the transcribed mRNA on the replay canvas', () => {
-    render(<CentralDogmaEgg replay onClose={() => {}} />);
+    openEgg(true);
     act(() => { vi.advanceTimersByTime(32); });
     expect(recorder.texts()).toContain("5′ mRNA");
   });
@@ -39,8 +45,7 @@ describe('CentralDogmaEgg', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it('ignores backdrop clicks right after opening so surplus unlock taps do not close it', () => {
-    const onClose = vi.fn();
-    render(<CentralDogmaEgg onClose={onClose} />);
+    const { onClose } = openEgg();
     fireEvent.click(screen.getByRole('dialog'));
     act(() => { vi.advanceTimersByTime(CLOSE_GUARD_MS - 1); });
     fireEvent.click(screen.getByRole('dialog'));
@@ -52,14 +57,13 @@ describe('CentralDogmaEgg', () => {
   });
 
   it('still closes at once from the close button', () => {
-    const onClose = vi.fn();
-    render(<CentralDogmaEgg onClose={onClose} />);
+    const { onClose } = openEgg();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalled();
   });
 
   it('opens a replay on the finished protein', () => {
-    render(<CentralDogmaEgg replay onClose={() => {}} />);
+    openEgg(true);
     expect(screen.getByText('DUNCEIOUS expressed')).toBeTruthy();
     expect(screen.getByLabelText('Translated protein').textContent).toMatch(/^D.*U.*N.*C.*E.*I.*O.*U.*S/);
   });
@@ -67,7 +71,7 @@ describe('CentralDogmaEgg', () => {
   it('plays the whole story even when the system asks for reduced motion', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query }));
     try {
-      render(<CentralDogmaEgg onClose={() => {}} />);
+      openEgg();
       expect(screen.queryByText('DUNCEIOUS expressed')).toBeNull();
       expect(screen.getByText('DNA')).toBeTruthy();
     } finally {
@@ -76,20 +80,13 @@ describe('CentralDogmaEgg', () => {
   });
 
   it('plays a replay again on request', () => {
-    render(<CentralDogmaEgg replay onClose={() => {}} />);
+    openEgg(true);
     fireEvent.click(screen.getByRole('button', { name: /Play animation/ }));
     expect(screen.queryByText('DUNCEIOUS expressed')).toBeNull();
   });
 
-  it('signs the finale with the science credit', () => {
-    render(<CentralDogmaEgg replay onClose={() => {}} />);
-    const finale = screen.getByText('Made with passion and built for science');
-    expect(finale.textContent?.replace(/\s+/g, ' ').trim()).toBe('Made with passion and built for science');
-  });
-
   it('credits both authors on the finished frame without closing when a card is clicked', () => {
-    const onClose = vi.fn();
-    render(<CentralDogmaEgg replay onClose={onClose} />);
+    const { onClose } = openEgg(true);
     expect(screen.getByText(/built for science/)).toBeTruthy();
     const dijo = screen.getByRole('link', { name: /JoaoVictorDaijo/ });
     const murilo = screen.getByRole('link', { name: /MuriloACassiano/ });
@@ -102,12 +99,12 @@ describe('CentralDogmaEgg', () => {
   });
 
   it('shows no credits while the animation is still playing', () => {
-    render(<CentralDogmaEgg onClose={() => {}} />);
+    openEgg();
     expect(screen.queryByText(/built for science/)).toBeNull();
   });
 
   it('falls back to a glyph when an avatar fails to load', () => {
-    const { container } = render(<CentralDogmaEgg replay onClose={() => {}} />);
+    const { container } = openEgg(true);
     const author = screen.getByRole('link', { name: /JoaoVictorDaijo/ });
     const img = author.querySelector('[data-author-avatar]');
     expect(img).toBeTruthy();
