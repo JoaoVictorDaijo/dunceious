@@ -130,10 +130,14 @@ function mixedStrandRps12Rows() {
     .filter(row => row.includes('\tID=cds-NP_051038.1;'));
 }
 
+function chloroplastLandmark() {
+  const { records: [landmark] } = parseGenBank(read(references.chloroplast.genBank));
+  return { ...landmark, id: 'NC_000932.1' };
+}
+
 it('warns when reversed rps12 rows without ranks are read in mixed-strand file order', () => {
   const content = mixedStrandRps12Rows().reverse().map(row => row.replace(/;part=\d+/, '')).join('\n');
-  const { records: [landmark] } = parseGenBank(read(references.chloroplast.genBank));
-  const { next: [record], warnings } = attach({ ...landmark, id: 'NC_000932.1' }, content);
+  const { next: [record], warnings } = attach(chloroplastLandmark(), content);
   expect.soft(record.features[0].segments).toEqual([
     { start: 140624, end: 140650, strand: 1 },
     { start: 139855, end: 140087, strand: 1 },
@@ -143,8 +147,7 @@ it('warns when reversed rps12 rows without ranks are read in mixed-strand file o
 });
 
 it('consumes rps12 ranks on import and omits them from every exported row', () => {
-  const { records: [landmark] } = parseGenBank(read(references.chloroplast.genBank));
-  const { next: [record] } = attach({ ...landmark, id: 'NC_000932.1' }, mixedStrandRps12Rows().join('\n'));
+  const { next: [record] } = attach(chloroplastLandmark(), mixedStrandRps12Rows().join('\n'));
   expect.soft(record.features[0].metadata).not.toHaveProperty('part');
   const rows = exportToGff3([record]).text.split('\n').filter(row => row.split('\t')[2] === 'CDS');
   expect(rows).toHaveLength(3);
@@ -152,8 +155,7 @@ it('consumes rps12 ranks on import and omits them from every exported row', () =
 });
 
 it('omits a stored rank when exporting a feature from an older project', () => {
-  const { records: [landmark] } = parseGenBank(read(references.chloroplast.genBank));
-  const { next: [record] } = attach({ ...landmark, id: 'NC_000932.1' }, mixedStrandRps12Rows().join('\n'));
+  const { next: [record] } = attach(chloroplastLandmark(), mixedStrandRps12Rows().join('\n'));
   record.features[0].metadata!.part = '1';
   expect(exportToGff3([record]).text).not.toMatch(/[\t;]part=/);
 });
@@ -206,23 +208,32 @@ it.each([
   expect(warnings).toEqual(isCircular ? [expect.stringMatching(/workspace-record.*\bc\b.*coordinate order.*origin/i)] : []);
 });
 
-it.each([false, true])('compares the documented circular minus CDS shape with descending rows=%s', descending => {
-  const first = 'NC_004367.1\tRefSeq\tCDS\t959\t966\t.\t-\t0\tID=cds0;Parent=rna0';
-  const second = 'NC_004367.1\tRefSeq\tCDS\t140247\t140485\t.\t-\t1\tID=cds0;Parent=rna0';
-  const { features, notices } = parseGFF3([
-    '##sequence-region NC_004367.1 1 149696',
-    'NC_004367.1\tRefSeq\tregion\t1\t149696\t.\t+\t.\tID=landmark;gbkey=Src;Is_circular=true',
-    'NC_004367.1\tRefSeq\tgene\t138637\t150662\t.\t-\t.\tID=gene0',
-    'NC_004367.1\tRefSeq\tmRNA\t138637\t150662\t.\t-\t.\tID=rna0;Parent=gene0',
-    ...(descending ? [second, first] : [first, second]),
-  ].join('\n'));
-  const cds = features['NC_004367.1'].find(feature => feature.type === 'CDS');
-  expect.soft(cds).toMatchObject({
+const documentedMinusCds = {
+  accession: 'NC_004367.1', length: 149696,
+  directive: '##sequence-region NC_004367.1 1 149696',
+  rows: [
+    'NC_004367.1\tRefSeq\tCDS\t959\t966\t.\t-\t0\tID=cds0;Parent=rna0',
+    'NC_004367.1\tRefSeq\tCDS\t140247\t140485\t.\t-\t1\tID=cds0;Parent=rna0',
+  ],
+  geometry: {
     strand: -1,
     segments: [{ start: 958, end: 966 }, { start: 140246, end: 140485 }],
     metadata: { codon_start: '2' },
-  });
-  expect(notices?.['NC_004367.1'] ?? []).toEqual(descending ? [] : [
+  },
+};
+
+it.each([false, true])('compares the documented circular minus CDS shape with descending rows=%s', descending => {
+  const { accession, directive, rows, geometry } = documentedMinusCds;
+  const { features, notices } = parseGFF3([
+    directive,
+    'NC_004367.1\tRefSeq\tregion\t1\t149696\t.\t+\t.\tID=landmark;gbkey=Src;Is_circular=true',
+    'NC_004367.1\tRefSeq\tgene\t138637\t150662\t.\t-\t.\tID=gene0',
+    'NC_004367.1\tRefSeq\tmRNA\t138637\t150662\t.\t-\t.\tID=rna0;Parent=gene0',
+    ...(descending ? [...rows].reverse() : rows),
+  ].join('\n'));
+  const cds = features[accession].find(feature => feature.type === 'CDS');
+  expect.soft(cds).toMatchObject(geometry);
+  expect(notices?.[accession] ?? []).toEqual(descending ? [] : [
     { message: expect.stringMatching(/cds0.*coordinate order.*origin/i) },
   ]);
 });
@@ -249,40 +260,31 @@ it('uses three ranks with and without row totals on a gene', () => {
 });
 
 it('warns on attachment for the documented minus CDS rows without a circular declaration', () => {
-  const accession = 'NC_004367.1';
+  const { accession, length, directive, rows, geometry } = documentedMinusCds;
   const { next: [record], warnings } = attach({
-    id: 'workspace-record', name: accession, sequence: 'N'.repeat(149696), isCircular: true, features: [],
-  }, [
-    `##sequence-region ${accession} 1 149696`,
-    `${accession}\tRefSeq\tCDS\t959\t966\t.\t-\t0\tID=cds0;Parent=rna0`,
-    `${accession}\tRefSeq\tCDS\t140247\t140485\t.\t-\t1\tID=cds0;Parent=rna0`,
-  ].join('\n'));
-  expect.soft(record.features).toMatchObject([{
-    strand: -1,
-    segments: [{ start: 958, end: 966 }, { start: 140246, end: 140485 }],
-    metadata: { codon_start: '2' },
-  }]);
+    id: 'workspace-record', name: accession, sequence: 'N'.repeat(length), isCircular: true, features: [],
+  }, [directive, ...rows].join('\n'));
+  expect.soft(record.features).toMatchObject([geometry]);
   expect(warnings).toEqual([expect.stringMatching(/workspace-record.*cds0.*coordinate order.*origin/i)]);
 });
 
-it.each([
+const invalidMultipartRanks = [
   { name: 'a gap', parts: [';part=1', ';part=3'] },
   { name: 'duplicate ranks', parts: [';part=1/2', ';part=1/2'] },
   { name: 'a non-numeric rank', parts: [';part=first', ';part=2/2'] },
   { name: 'one incorrect total', parts: [';part=1/2', ';part=2/3'] },
   { name: 'a missing rank', parts: ['', ';part=2/2'] },
-])('ignores ranks and warns for $name on monotonic rows', ({ parts }) => {
-  const { protein, warnings } = attachCds('AAATAAATGAAA', [
-    '7\t12\t.\t+\t0\tID=t' + parts[0],
-    '1\t6\t.\t+\t0\tID=t' + parts[1],
-  ]);
-  expect.soft(protein).toBe('K*MK');
-  expect(warnings).toEqual([expect.stringMatching(/workspace-record.*\bt\b.*part.*ranks.*ignored/i)]);
-});
+].map(({ name, parts }) => ({
+  name, sequence: 'AAATAAATGAAA', protein: 'K*MK',
+  rows: ['7\t12\t.\t+\t0\tID=t' + parts[0], '1\t6\t.\t+\t0\tID=t' + parts[1]],
+}));
 
-it('warns if a single row claims a larger ranked group', () => {
-  const { protein, warnings } = attachCds('ATGAAA', ['1\t6\t.\t+\t0\tID=t;part=1/2']);
-  expect.soft(protein).toBe('MK');
+it.each([
+  ...invalidMultipartRanks,
+  { name: 'a single row claiming a larger group', sequence: 'ATGAAA', protein: 'MK', rows: ['1\t6\t.\t+\t0\tID=t;part=1/2'] },
+])('ignores ranks and warns for $name', ({ sequence, rows, protein: expected }) => {
+  const { protein, warnings } = attachCds(sequence, rows);
+  expect.soft(protein).toBe(expected);
   expect(warnings).toEqual([expect.stringMatching(/workspace-record.*\bt\b.*part.*ranks.*ignored/i)]);
 });
 

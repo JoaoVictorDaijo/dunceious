@@ -42,6 +42,8 @@ function attachGff(record: SeqRecord, text: string): SeqRecord {
   return result.next[0];
 }
 
+const reopenGff = (record: SeqRecord) => attachGff(record, exportToGff3([record]).text);
+
 it.each([
   { sequence: 'AAATAACCCATG', start: 9, end: 6, strand: 1, partial: false, phase: '0', protein: 'MK' },
   { sequence: 'AAATAACCCCTG', start: 9, end: 6, strand: 1, partial: true, phase: '0', protein: 'LK' },
@@ -202,11 +204,7 @@ it('preserves the order marker of a legacy one-part ordered CDS reopened from a 
     type: 'CDS', name: 'ordered', start: 0, end: 6, strand: 1, operator: 'order',
     segments: [{ start: 0, end: 6, partialEnd: true }],
   }] };
-  const project = parseProject(serializeProject({
-    records: [record], featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false,
-  }));
-  if (!project.ok) throw new Error(project.message);
-  const { text } = exportToGff3(project.project.records);
+  const { text } = exportToGff3([reopenProject(record)]);
   expect(text).toContain('insdc_operator=order');
   const attached = attachGff(record, text);
   const feature = attached.features.find(feature => feature.type === 'CDS')!;
@@ -246,7 +244,7 @@ it.each([
     ...feature, locationString: undefined,
     segments: [{ ...feature.segments![0], end: 2 }, ...feature.segments!.slice(1)],
   }, () => {});
-  const gff = attachGff(edited, exportToGff3([edited]).text);
+  const gff = reopenGff(edited);
   const gb = reopenGenBank(exportToGenBank([edited]).text);
   for (const reopened of [gff, gb]) {
     const imported = reopened.features.find(f => f.type === 'misc_feature')!;
@@ -280,7 +278,7 @@ it.each([
   expect(exported.text.split('\n').filter(line => line.includes('/transl_except='))).toEqual([
     '                     /transl_except=' + exception,
   ]);
-  for (const reopened of [edited, reopenGenBank(exported.text), attachGff(edited, exportToGff3([edited]).text), reopenProject(edited)]) {
+  for (const reopened of [edited, reopenGenBank(exported.text), reopenGff(edited), reopenProject(edited)]) {
     expect(conceptualTranslation(reopened.features.find(f => f.type === 'CDS')!, reopened)).toMatchObject({ status: 'ok', residues });
   }
 });
@@ -304,7 +302,6 @@ it('refuses a bare code break on the minus part of a mixed-strand CDS', () => {
     expect.objectContaining({ code: 'malformed-qualifier', message: expect.stringContaining('contrary-orientation code break') }),
   ]);
 });
-
 
 it('rebases a bare forward exception on a linear mixed CDS with a minus majority', () => {
   const record = reopenGenBank(genBank('CTGATTTTTAC', 'join(2..4,complement(5..7),complement(8..10))', '/transl_except=(pos:2..4,aa:Sec)'));
@@ -462,7 +459,7 @@ it.each([
     segments: [{ start: 6, end: 9 }, { start: 0, end: 2 }, { start: 3, end: 3 }],
   });
   const gb = reopenGenBank(exportToGenBank([edited]).text);
-  const gff = attachGff(record, exportToGff3([record]).text);
+  const gff = reopenGff(record);
   const projected = reopenProject(record);
   for (const reopened of [record, selected, edited, gb, gff, projected]) {
     const annotation = reopened.features.find(part => part.type === 'misc_feature')!;
@@ -478,7 +475,7 @@ it.each([
     segments: [{ start: 8, end: 12 }, { start: 12, end: 12 }, { start: 0, end: 5 }] },
 ] as const)('recovers the local circular envelope in GFF3 for $location', ({ location, strand, segments }) => {
   const record = reopenGenBank(genBank('ATGAAACCCTAA', location, '', true, 'misc_feature'));
-  const reopened = attachGff(record, exportToGff3([record]).text);
+  const reopened = reopenGff(record);
   expect(reopened.features.find(feature => feature.type === 'misc_feature')).toMatchObject({
     start: 8, end: 5, strand, segments,
     remoteParts: [{ accession: 'AB123.1', start: 0, end: 2, index: 1, strand }],
@@ -509,7 +506,7 @@ it.each([
   expect(selected.features[0].writtenOrder).toEqual(ranks);
   expect(featureFocusTarget(selected, selected.features[0])).toMatchObject(span);
 
-  const roundTrip = attachGff(record, exportToGff3([record]).text);
+  const roundTrip = reopenGff(record);
   const converted = roundTrip.features.find(feature => feature.type === 'misc_feature')!;
   expect(featureFocusTarget(roundTrip, converted)).toMatchObject(span);
 });
@@ -528,11 +525,16 @@ ORIGIN
 `;
 const openSourceEnd = '##gff-version 3\nx\t.\tregion\t1\t12\t.\t+\t.\tID=landmark;gbkey=Src;partial=true;end_range=12,.\n';
 
-it('attaches an open landmark end to the second source endpoint', () => {
-  const record = reopenGenBank(twoSources('7..12'));
+function attachOpenSourceEnd(secondLocation: string) {
+  const record = reopenGenBank(twoSources(secondLocation));
   const { features, details } = parseGFF3(openSourceEnd);
   const attached = applyAnnotations([record], features, details);
   expect(attached.refusal).toBeUndefined();
+  return attached;
+}
+
+it('attaches an open landmark end to the second source endpoint', () => {
+  const attached = attachOpenSourceEnd('7..12');
   expect(attached.next[0].features.map(feature => feature.segments)).toEqual([
     [{ start: 0, end: 6 }], [{ start: 6, end: 12, partialEnd: true }],
   ]);
@@ -545,10 +547,7 @@ it('writes the open endpoint of the second source on the GFF3 landmark', () => {
 });
 
 it('reports a landmark bound that matches no source endpoint', () => {
-  const record = reopenGenBank(twoSources('7..11'));
-  const { features, details } = parseGFF3(openSourceEnd);
-  const attached = applyAnnotations([record], features, details);
-  expect(attached.refusal).toBeUndefined();
+  const attached = attachOpenSourceEnd('7..11');
   expect(attached).toMatchObject({
     warnings: ['x: Open source region end at base 12 could not be kept because no source interval ends there.'],
   });
