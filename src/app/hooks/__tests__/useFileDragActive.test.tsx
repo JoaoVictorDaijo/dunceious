@@ -24,48 +24,35 @@ import { act, fireEvent, renderHook } from '@/src/app/testing/renderHarness';
 import { useFileDragActive } from '../useFileDragActive';
 
 const files = { dataTransfer: { types: ['Files'] } };
-const text = { dataTransfer: { types: ['text/plain'] } };
+function setup() {
+  const { result } = renderHook(useFileDragActive);
+  const drag = (event: 'dragEnter' | 'dragLeave' | 'drop' | 'dragEnd', data = files) =>
+    act(() => { fireEvent[event](window, data); });
+  return { result, drag };
+}
 
 describe('useFileDragActive', () => {
-  it('is false until files are dragged into the window', () => {
-    const { result } = renderHook(() => useFileDragActive());
+  it('tracks file drags across nested elements and ignores text drags', () => {
+    const { result, drag } = setup();
+    drag('dragEnter', { dataTransfer: { types: ['text/plain'] } });
     expect(result.current).toBe(false);
-    act(() => { fireEvent.dragEnter(window, files); });
+    drag('dragEnter');
     expect(result.current).toBe(true);
-  });
-
-  it('stays on while the drag crosses nested elements and clears on the last leave', () => {
-    const { result } = renderHook(() => useFileDragActive());
-    act(() => {
-      fireEvent.dragEnter(window, files);
-      fireEvent.dragEnter(window, files);
-      fireEvent.dragLeave(window, files);
-    });
+    drag('dragEnter');
+    drag('dragLeave');
     expect(result.current).toBe(true);
-    act(() => { fireEvent.dragLeave(window, files); });
+    drag('dragLeave');
     expect(result.current).toBe(false);
   });
 
-  it('clears on drop and on dragend', () => {
-    const { result } = renderHook(() => useFileDragActive());
-    act(() => { fireEvent.dragEnter(window, files); fireEvent.dragEnter(window, files); });
-    act(() => { fireEvent.drop(window, files); });
+  it.each(['drop', 'dragEnd'] as const)('clears the drag and its nesting depth on %s', event => {
+    const { result, drag } = setup();
+    drag('dragEnter');
+    drag('dragEnter');
+    drag(event);
     expect(result.current).toBe(false);
-    act(() => { fireEvent.dragEnter(window, files); });
-    act(() => { fireEvent.dragEnd(window, files); });
-    expect(result.current).toBe(false);
-  });
-
-  it('ignores drags that carry no files', () => {
-    const { result } = renderHook(() => useFileDragActive());
-    act(() => { fireEvent.dragEnter(window, text); });
-    expect(result.current).toBe(false);
-  });
-
-  it('starts clean after a drop, so a stale count cannot keep it on', () => {
-    const { result } = renderHook(() => useFileDragActive());
-    act(() => { fireEvent.dragEnter(window, files); fireEvent.dragEnter(window, files); fireEvent.drop(window, files); });
-    act(() => { fireEvent.dragEnter(window, files); fireEvent.dragLeave(window, files); });
+    drag('dragEnter');
+    drag('dragLeave');
     expect(result.current).toBe(false);
   });
 });
