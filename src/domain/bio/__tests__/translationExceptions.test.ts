@@ -60,9 +60,14 @@ it.each([
   const feature = { ...f(sequence, [raw]), strand, segments: [...segments] };
   expect(conceptualTranslation(feature, { sequence, isCircular: true })).toMatchObject({ status: 'ok', residues });
 });
-it.each(['R', 'R.1', 'R.2', 'X.1'])('resolves exact qualified identity %s', identity => {
+it.each([
+  ['R', { status: 'ok', residues: 'MU' }],
+  ['R.1', { status: 'ok', residues: 'MU' }],
+  ['R.2', { status: 'ok', residues: 'M*', exceptions: [{ status: 'dropped' }] }],
+  ['X.1', { status: 'ok', residues: 'M*', exceptions: [{ status: 'dropped' }] }],
+] as const)('resolves exact qualified identity %s', (identity, expected) => {
   const result = conceptualTranslation(f('ATGTGATAA', [`(pos:${identity}:4..6,aa:Sec)`]), { sequence: 'ATGTGATAA', accession: 'R', version: 'R.1' });
-  expect(result).toMatchObject(['R', 'R.1'].includes(identity) ? { status: 'ok', residues: 'MU' } : { status: 'ok', residues: 'M*', exceptions: [{ status: 'dropped' }] });
+  expect(result).toMatchObject(expected);
 });
 it('retains the pre-trimming terminal slot evidence', () => {
   expect(run('ATGTA', ['(pos:4..5,aa:TERM)'])).toMatchObject({ residues: 'M', exceptions: [{ bases: [3, 4], codonIndex: 1, possible: '*' }] });
