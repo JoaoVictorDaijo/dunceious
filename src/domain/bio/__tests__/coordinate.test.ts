@@ -23,7 +23,7 @@ import { describe, it, expect } from 'vitest';
 import { transposeCoordinates, transposeInterval, buildAlignedSegments, processTransposition } from '../coordinate';
 import type { BioFeature, SeqRecord } from '../types';
 import { parseLocation } from '@/src/core/genbank/locationParser';
-import { assumedTranslation } from '../assumedTranslation';
+import { assumedInitiationContext, assumedTranslation } from '../assumedTranslation';
 import { extractCodingSequence } from '../sequence';
 import { conceptualTranslation } from '../translation';
 
@@ -406,7 +406,7 @@ describe('quantitative display mapping', () => {
 
 // INSDC FT 11.4 §3.4.2.1: `<` and `>` belong to an interval end, so moving that interval into
 // alignment columns must keep them. Expected residues are read from NCBI gc.prt by hand.
-describe('processTransposition keeps partial-end markers (#307)', () => {
+describe('processTransposition keeps partial-end markers', () => {
   const cds = (sequence: string, alignedSequence: string, locationString: string, transl_table: string): SeqRecord => {
     const { strand, segments } = parseLocation(locationString);
     const record = makeRecord('r', sequence, alignedSequence);
@@ -417,9 +417,11 @@ describe('processTransposition keeps partial-end markers (#307)', () => {
 
   it('reads codon 1 of a 5′-partial CDS as an ordinary codon in the table-1 assumed view', () => {
     // NCBI translates codon 1 as an initiator only at a complete 5′ end (TRANS-1); table 1 TTG = L.
+    // Table 99 is not an NCBI code, so the viewer draws the table-1 assumed view.
     const [aligned] = processTransposition([cds('TTGAAACCC', 'TT-GAAACCC', '<1..9', '99')]);
     const feature = aligned.features[0];
     expect(feature.segments).toEqual([{ start: 0, end: 10, partialStart: true }]);
+    expect(assumedInitiationContext(feature)).toBe(false);
     const { codingSeq } = extractCodingSequence(feature, aligned.alignedSequence!, { isCircular: false, biologicalLength: 9 });
     expect(codingSeq).toBe('TTGAAACCC');
     expect(assumedTranslation(feature, codingSeq)?.residues).toBe('LKP');
@@ -433,6 +435,25 @@ describe('processTransposition keeps partial-end markers (#307)', () => {
     expect(feature.segments).toEqual([{ start: 0, end: 10, partialStart: true }]);
     const translation = conceptualTranslation(feature, { sequence: aligned.alignedSequence!, isCircular: false, moleculeType: 'dna', biologicalLength: 9 });
     expect(translation.status === 'ok' && translation.residues).toBe('MKE');
+  });
+
+  it('keeps the 3′ marker of a minus-strand origin crossing on the piece read last', () => {
+    // complement(<10..6) on a 12-base circle reads 6..1 then 12..10: ATGAAA + TAA. The `<` on base 10
+    // is the 3′ end, so table 31 TAA stays E (TRANS-1) and the product is MKE.
+    const record = makeRecord('r', 'TTTCATGGGTTA', 'TTT-CATGGGTT-A');
+    record.isCircular = true;
+    record.moleculeType = 'dna';
+    record.features = [{ type: 'CDS', name: 'c', start: 9, end: 6, strand: -1, segments: [{ start: 9, end: 6, strand: -1, partialStart: true }], metadata: { transl_table: '31' } }];
+    const [aligned] = processTransposition([record]);
+    const feature = aligned.features[0];
+    expect(feature.segments).toEqual([{ start: 0, end: 7, strand: -1 }, { start: 10, end: 14, strand: -1, partialStart: true }]);
+    const translation = conceptualTranslation(feature, { sequence: aligned.alignedSequence!, isCircular: true, moleculeType: 'dna', biologicalLength: 12 });
+    expect(translation.status === 'ok' && translation.residues).toBe('MKE');
+  });
+
+  it('keeps markers on the outer ends of a join and leaves its inner ends complete', () => {
+    const [aligned] = processTransposition([cds('ATGAAACCC', 'A-TGAA-ACCC', 'join(<1..3,5..>9)', '1')]);
+    expect(aligned.features[0].segments).toEqual([{ start: 0, end: 4, partialStart: true }, { start: 5, end: 11, partialEnd: true }]);
   });
 
   it('puts each marker of an origin-crossing interval on the piece that carries that end', () => {
