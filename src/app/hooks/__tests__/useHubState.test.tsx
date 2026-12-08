@@ -25,18 +25,25 @@ import { useState } from 'react';
 import { useHubState } from '../useHubState';
 import type { HubFilters } from '@/src/app/logic/hubModel';
 
+function setListPreferences(hub: ReturnType<typeof useHubState>) {
+  hub.setGrouped(true);
+  hub.setGroupField('host');
+  hub.setSort('fewest');
+  hub.setDensity('comfortable');
+}
+
+const collapses = { sequences: new Set(['seq']), features: new Set(['feature']) };
+const fold = new Set(['fold']);
+
 describe('hub session state', () => {
   it('keeps state in the owner when its tab consumer unmounts and remounts', () => {
     const Consumer = ({ hub }: { hub: ReturnType<typeof useHubState> }) => <button aria-label="Update hub state" onClick={() => {
       hub.setFilters(previous => ({ ...previous, query: 'ORF4b' }));
       hub.setSelectedRows(new Set(['seq:2']));
       hub.setSelectedRecords(new Set(['seq']));
-      hub.setCollapsed({ sequences: new Set(['seq']), features: new Set(['feature']) });
+      hub.setCollapsed(collapses);
       hub.setScrollOffset({ sequences: 123, features: 456 });
-      hub.setGrouped(true);
-      hub.setGroupField('host');
-      hub.setSort('fewest');
-      hub.setDensity('comfortable');
+      setListPreferences(hub);
       hub.setTab('features');
     }}>{JSON.stringify([hub.filters.query, [...hub.selectedRows], [...hub.selectedRecords], [...hub.collapsed.sequences], [...hub.collapsed.features], hub.scrollOffset, hub.grouped, hub.groupField, hub.sort, hub.density, hub.tab])}</button>;
     const Owner = () => {
@@ -59,8 +66,8 @@ describe('hub session state', () => {
   ] as [string, Partial<HubFilters>][])('clears search folds when %s changes while preserving normal folds', (_name, patch) => {
     const { result } = renderHook(useHubState);
     act(() => {
-      result.current.setCollapsed({ sequences: new Set(['seq']), features: new Set(['feature']) });
-      result.current.setSearchFolds(new Set(['search-fold']));
+      result.current.setCollapsed(collapses);
+      result.current.setSearchFolds(fold);
     });
     act(() => result.current.setFilters(previous => ({ ...previous, ...patch })));
     expect([...result.current.searchFolds]).toEqual([]);
@@ -70,7 +77,7 @@ describe('hub session state', () => {
   it('preserves search folds for equivalent filters with new Set instances', () => {
     const { result } = renderHook(useHubState);
     act(() => result.current.setFilters(previous => ({ ...previous, types: new Set(['gene', 'CDS']), onlyIds: new Set(['a', 'b']) })));
-    act(() => result.current.setSearchFolds(new Set(['fold'])));
+    act(() => result.current.setSearchFolds(fold));
     act(() => result.current.setFilters(previous => ({ ...previous, types: new Set(['CDS', 'gene']), onlyIds: new Set(['b', 'a']) })));
     expect([...result.current.searchFolds]).toEqual(['fold']);
   });
@@ -115,7 +122,7 @@ it('clears search folds when the feature problem filter changes', () => {
 it('resets workspace-dependent state while keeping grouping, sort and density preferences', () => {
   const { result } = renderHook(useHubState);
   act(() => {
-    result.current.setGrouped(true); result.current.setGroupField('host'); result.current.setSort('fewest'); result.current.setDensity('comfortable');
+    setListPreferences(result.current);
     result.current.setSelectedRows(new Set(['r:0'])); result.current.setSelectedRecords(new Set(['r'])); result.current.setHubHidden(new Set(['r']));
     result.current.setFilters(f => ({ ...f, query: 'old', onlyIds: new Set(['r']) }));
     result.current.setJumpTarget({ key: 'r:0', serial: 1 }); result.current.setCurrentSectionKey('r');
