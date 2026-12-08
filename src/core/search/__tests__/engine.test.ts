@@ -30,7 +30,7 @@ it('matches an exact DNA query', () => {
 
 it.each([
   { behavior: 'IUPAC N', query: 'N', matches: ['A', 'C', 'G', 'T'], misses: [] },
-  { behavior: 'IUPAC R', query: 'R', matches: ['A'], misses: ['C'] },
+  { behavior: 'IUPAC R', query: 'R', matches: ['A', 'G'], misses: ['C'] },
   { behavior: 'adjacent ambiguity codes', query: 'RY', matches: ['AC', 'GT'], misses: ['AG'] },
   { behavior: 'empty query', query: '', matches: [], misses: ['ACGT'] },
 ])('compiles $behavior', ({ query, matches, misses }) => {
