@@ -149,7 +149,9 @@ export const buildAlignedSegments = (
  *
  * Each original part stays continuous across inserted gaps, excluding gaps
  * before its first or after its last base. Only circular origin crossings
- * split a part; joins retain their original part order and strands.
+ * split a part; joins retain their original part order, strands and
+ * partial-end markers (INSDC FT 11.4 §3.4.2.1), so aligned translation reads
+ * the same 5′/3′ completeness as the record.
  */
 export const processTransposition = (records: SeqRecord[]): SeqRecord[] => {
   return records.map((record) => {
@@ -167,8 +169,11 @@ export const processTransposition = (records: SeqRecord[]): SeqRecord[] => {
       const { biological: _biological, ...source } = feat;
       const biological = { start: feat.start, end: feat.end, strand: feat.strand, segments: feat.segments?.map(part => ({ ...part })) };
       const newSegments: FeatureSegment[] = featureParts(feat, { length: record.sequence.length, isCircular: record.isCircular }).map(part => {
-        const aligned = transpose(part.start, part.end);
-        return part.strand === undefined ? aligned : { ...aligned, strand: part.strand };
+        // featureParts has already put each `<`/`>` on the split piece that carries that end (LOC-4).
+        return { ...transpose(part.start, part.end),
+          ...(part.strand !== undefined && { strand: part.strand }),
+          ...(part.partialStart && { partialStart: true as const }),
+          ...(part.partialEnd && { partialEnd: true as const }) };
       }).filter(part => part.start === part.end || alignedSeq[part.start] !== "-");
       return { ...source, ...transpose(feat.start, feat.end), segments: newSegments, biological };
     });
