@@ -167,7 +167,9 @@ and [`cds_check_visitor.c`](https://github.com/genometools/genometools/blob/v1.6
   CDS rows in coordinate order. For trans-spliced, mixed-strand or origin-split CDS rows, and for
   phases the file gave that do not follow (two four-base rows with phases `0,0`, which import keeps
   today and gt refuses, `cds_check.c:64-109`), the corpus records gt's complaint as expected. A gt
-  verdict never drives a phase change. Whether gt sorts the rows before this walk was not
+  verdict never drives a phase change. gt also reads a CDS site row as a one-base feature
+  (`gff3_parser.c:1659`) and expects the next phase to count that base, so for a CDS with a site,
+  such as `join(1^2,<3..11)`, the corpus records gt's phase complaint as expected. Whether gt sorts the rows before this walk was not
   verified, so the corpus pins gt's expected output per fixture wherever row order matters.
 
 **Use as oracle:** every GFF3 file Dunceious writes for the corpus passes `gt gff3validator`
@@ -480,7 +482,7 @@ corpus pins that equality.
 | `isSite`, `definesOneSequence`, `isJoined` | from the root and leaves (C7–C9) | `betweenBases`, `isBetweenBasesSite`, `locationFlags.ts` helpers | LOC-2, LOC-5, LOC-8 cases |
 | `fivePrimePartial`, `threePrimePartial` | the marker at the 5′ or 3′ end of the first or last *residue-bearing* part in evaluation order, remote parts included and sites skipped, as `evaluatedIntervals` reads today (`locationFlags.ts:86-96`), with one correction listed in [Result changes](#result-changes) | `isFivePrimePartialLocation`, `isThreePrimePartialLocation` | 13 `table2asn` cases |
 | `printInsdc` | the INSDC text, or `no-insdc-form` with a reason | `locationString`, `formatInsdcLocation`, the GenBank nested rebuild | read-back rule; Biopython round trip |
-| `gff3Rows` | one row per evaluated local part, merged at the origin seam (below); for a CDS, each part's phase comes from `gffPhases` when present, otherwise FMT-11 from `/codon_start`, and a merged row writes its first part's phase | `gffExportParts`, `unrollGffRow`, `collapseOriginSeam` | gt 1.6.7; read-back rule; NCBI fixtures |
+| `gff3Rows` | one row per evaluated local part, merged at the origin seam (below); for a CDS, each part's phase comes from `gffPhases` when present, otherwise FMT-11 from `/codon_start`, else from `legacyPhase`, else 0; a merged row writes its first part's phase. The caller passes `legacyPhase` (today's `metadata.phase`) only when today's exporter would use it: no `codon_start` and no `_gffPhaseState` (`gff3.ts:92`, `:104`). Migration leaves `_gffPhaseState` in metadata for this test, and clipping clears `metadata.phase` when it cuts a part, as today | `gffExportParts`, `unrollGffRow`, `collapseOriginSeam` | gt 1.6.7; read-back rule; NCBI fixtures |
 | `displayParts` | `evaluatedParts` mapped through an alignment's column lookup, markers kept | `biological` and transposed `segments` | #307 case; unaligned view equality |
 
 `featureStrand` returning `'mixed'` removes N2's majority vote. Readers that need one direction
@@ -562,7 +564,8 @@ Row grouping and evaluation order follow FMT-11's precedence unchanged. The buil
 evaluated rows into a tree in the canonical form Biopython 1.88's writer uses:
 
 1. One row: a leaf (`site` for a zero-length row with `insdc_site=true`, otherwise a `span`, also
-   for a one-base row, so it can hold a range), inside `complement()` when the row is on the minus
+   for a one-base row, since GFF3 coordinates cannot tell `5` from `5..5`; the `insdc_location`
+   match restores a base), inside `complement()` when the row is on the minus
    strand.
 2. All rows on the minus strand: `complement(list[rows reversed])`.
 3. Otherwise: `list[rows]`, each minus row inside its own `complement()`.
@@ -599,8 +602,11 @@ an extended row becomes a `join` of its two pieces even when it is the feature's
 legacy one-row `insdc_operator=order` keeps `order`. A CDS takes `/codon_start` from the phase of
 its first row in evaluation order (FMT-11), a legacy `insdc_site=true` row included, overriding a `codon_start` attribute, as
 today (`gff3.ts:605-608`). A site row keeps its phase in `gffPhases`, as today's cache does.
-Coincident rows, such as the `5 5` rows of `join(5^6,5..5)`, match in file order to leaves in
-evaluation order, and each takes its kind from its matched leaf. Corpus cases pin that pair, a site beside a one-base span, a
+Coincident rows, such as the `5 5` rows of `join(5^6,5..5)`, match in file order to the rows
+`gff3Rows` writes for the attribute tree, in the order it writes them, and each takes its kind
+from its matched leaf. A legacy site row with `start_range` or `end_range` (today stored on the
+zero-length segment) keeps no range, since a site has no boundary to hold one; the builder names
+the dropped range in a notice. Corpus cases pin that pair, a site beside a one-base span, a
 minus-strand extended row, a one-row legacy `order`, the two seam cases above, a CDS with phase
 `0` and `codon_start=2`, and a CDS whose
 first row is a site with phase `1`.
@@ -695,7 +701,7 @@ operation on a leaf kind it does not cover returns `wrong-leaf-kind`.
 | Operation | Effect |
 |---|---|
 | `setBoundary(leaf, side, at)` | moves one boundary of a span; moves a base or a site (`side` ignored; a site moves `after`); keeps the marker (decision 12); drops `ambiguity` on the moved boundary only, as the editor keeps an unchanged boundary's range today (`featureManager.ts:65-72`) |
-| `setBeyond(leaf, side, on)` | the partial-end toggle. On a span, `<` on `lower` or `>` on `upper`; turning it off drops that boundary's `ambiguity`. On a base, sets `marker` to `<` or `>`, or clears it; a base holds one marker, so setting one replaces the other. A site has no marker (`wrong-leaf-kind`) |
+| `setBeyond(leaf, side, on)` | the partial-end toggle. On a span, `<` on `lower` or `>` on `upper`; turning it off drops that boundary's `ambiguity`. On a base, sets `marker` to `<` or `>`, or clears it; a base holds one marker, so setting one replaces the other, and replacing or clearing it drops the base's `ambiguity`. A site has no marker (`wrong-leaf-kind`) |
 | `addLeaf(listPath, index, span, strand)` | inserts a span at `index` among the items of the list at `listPath`, inside an extra `complement()` when the complements above that list would otherwise give it the wrong strand. The operator is kept. When the tree has no list, the root becomes `list[root, new]` and the operator becomes `join` |
 | `removeLeaf(leaf)` | removes the list item that contains the leaf (the leaf with any `complement()` around it); a nested list left empty is removed the same way, up to the outermost ancestor left empty. A list left with one item stays a list. Refused for the last leaf of any kind, for the last local leaf unless remote leaves remain (as `refuseLocationEdit` does today), and for a leaf with no list ancestor (`not-in-list`) |
 | `moveLeaf(leaf, index)` | moves the list item that contains the leaf within its list (written order, and so the LOC-6 envelope); `not-in-list` for a leaf with no list ancestor |
@@ -868,6 +874,7 @@ Results this design changes on purpose. Each is a corpus case and is listed in i
 | GenBank export names each dropped NCBI ambiguity limit; today it drops them without a feature-specific notice (R6-4, F1) | C11 | 5 |
 | GenBank export writes a one-part ordered CDS as `order(x)` instead of omitting it, because formatting no longer drops the operator; selection exports still omit it | the recorded condition of 2026-11-18 no longer holds | 5 |
 | GFF3 export writes `insdc_location` instead of six private attributes | one decider for the written form | 6 |
+| A legacy GFF3 site row with a `start_range`/`end_range` loses the range, with a notice naming it | a site has no boundary to carry a range | 6 |
 | GFF3 export names a source feature, or a source boundary range, the record-wide region row cannot carry | C11 | 6 |
 | A selected fragment of a CDS that keeps every part whole but moves exports the file's phases; today a keyed cache (`_gffPhaseState`) fails its key after the rebase and export recomputes them, which differs only when the file's phases do not follow FMT-11 | phases relative to parts survive a rebase, as the legacy cache does today | 7 |
 | A GFF3 feature whose first row is `.` or `?` and that has `-` rows no longer reports strand `.`; it reads its rows' strands, with a notice (load-log entry for a format 2 project) | an unstranded feature cannot have a minus part | 3 |
