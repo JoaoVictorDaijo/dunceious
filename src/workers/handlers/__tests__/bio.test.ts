@@ -122,4 +122,35 @@ ORIGIN
       expect(resp.records[0]?.id).toBe('TEST001');
     }
   });
+
+  it('returns the refusal finding and declared categories for mixed GenBank records', () => {
+    const content = 'LOCUS       DNA_RECORD  3 bp  DNA\nORIGIN\n        1 acg\n//\n'
+      + 'LOCUS       PROTEIN_RECORD  2 aa\nORIGIN\n        1 mk\n//\n';
+    const reply = handleBioMessage({ type: 'PARSE_GENBANK', filename: 'mixed.gb', content });
+    // The LOCUS units declare a nucleotide record followed by a protein record.
+    expect(reply).toMatchObject({
+      type: 'PARSE_REFUSED', categories: ['nucleotide', 'protein'],
+      findings: expect.arrayContaining([expect.objectContaining({ tier: 'refuse', code: 'molecule-mixture' })]),
+    });
+  });
+
+  it('returns the detected GenBank category and a warning for mismatched translation', () => {
+    const content = `LOCUS       CDS_RECORD  9 bp  DNA
+FEATURES             Location/Qualifiers
+     CDS             1..9
+                     /transl_table=1
+                     /translation="MM"
+ORIGIN
+        1 atgaaataa
+//
+`;
+    const reply = handleBioMessage({ type: 'PARSE_GENBANK', filename: 'cds.gb', content });
+    // LOCUS says bp DNA. NCBI table 1 gives ATG → M, AAA → K, TAA → stop.
+    expect(reply).toMatchObject({
+      type: 'PARSE_SUCCESS', incomingCategory: 'nucleotide',
+      findings: expect.arrayContaining([expect.objectContaining({
+        tier: 'warning', code: 'translation-mismatch', message: 'Stored /translation differs from the DNA-derived protein.',
+      })]),
+    });
+  });
 });

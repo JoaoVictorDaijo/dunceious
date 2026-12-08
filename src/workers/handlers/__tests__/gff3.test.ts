@@ -30,6 +30,19 @@ it('passes detail candidates through the annotation worker response', () => {
   expect(result).toMatchObject({ type: 'ANNOTATIONS_SUCCESS', details: { seq_1: { start: 0, end: 1000, details: { host: 'camel' } } } });
 });
 
+it('echoes annotation import correlation and the ID map and relays GFF notices', () => {
+  const reply = handleBioMessage({
+    type: 'PARSE_ANNOTATIONS', filename: 'order.gff3', requestId: 17, workspaceRevision: 4,
+    idMap: { chr1: 'workspace-chromosome' },
+    content: '##gff-version 3\nchr1\ts\tgene\t1\t3\t.\t+\t.\tID=g;Name=example;insdc_interval_strands=false',
+  });
+  expect(reply).toMatchObject({
+    type: 'ANNOTATIONS_SUCCESS', requestId: 17, workspaceRevision: 4,
+    idMap: { chr1: 'workspace-chromosome' },
+    gffNotices: { chr1: [{ message: 'example: Invalid or inconsistent private ordering attributes were ignored.' }] },
+  });
+});
+
 it.each([['CDS', '.'], ['SO:0000316', '.'], ['CDS', '3'], ['CDS', ''], ['CDS', 'x']])(
   'refuses %s phase "%s" on a later GFF3 row', (type, phase) => {
     const response = importAnnotations('bad.gff3', `##gff-version 3\nr\ts\t${type}\t1\t3\t.\t+\t0\tID=c\nr\ts\t${type}\t4\t10\t.\t+\t${phase}\tID=c`);
