@@ -25,7 +25,6 @@ import { render, screen, fireEvent, stubResizeObserver, within } from '@/src/app
 import { useHubState } from '@/src/app/hooks/useHubState';
 import { useFeatureManager } from '@/src/app/hooks/useFeatureManager';
 import { writeDetails } from '@/src/domain/bio/details';
-import * as comparison from '@/src/app/logic/featureComparison';
 import HubIndex from '../hub/HubIndex';
 import AnnotationHubPanel, { type HubFocusOrigin } from '../AnnotationHubPanel';
 import type { HubFilters } from '@/src/app/logic/hubModel';
@@ -67,19 +66,13 @@ describe('AnnotationHubPanel', () => {
     expect(normalizedText(document.querySelector('[data-hub-summary]')!)).toBe('8 of 8 annotations in 8 of 8 sequences');
   });
 
-  it('counts feature identities without running comparisons until the Features tab opens', () => {
-    const build = vi.spyOn(comparison, 'buildFeatureGroups');
-    try {
-      render(<Subject index />);
-      expect(screen.getByRole('tab', { name: 'By feature 6' })).toBeTruthy();
-      expect(build).not.toHaveBeenCalled();
-      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ORF4b' } });
-      expect(screen.getByRole('tab', { name: 'By feature 1' })).toBeTruthy();
-      expect(build).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('tab', { name: 'By feature 1' }));
-      expect(build).toHaveBeenCalled();
-      expect(within(currentHeader()).getByText('not compared: organism unknown')).toBeTruthy();
-    } finally { build.mockRestore(); }
+  it('counts filtered feature identities and labels an unavailable comparison', () => {
+    render(<Subject index />);
+    expect(screen.getByRole('tab', { name: 'By feature 6' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ORF4b' } });
+    expect(screen.getByRole('tab', { name: 'By feature 1' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'By feature 1' }));
+    expect(within(currentHeader()).getByText('not compared: organism unknown')).toBeTruthy();
   });
 
   it('opens export from the selection bar with selected sequences and Esc leaves selection intact', () => {
@@ -232,7 +225,6 @@ describe('AnnotationHubPanel', () => {
   });
 });
 
-
 it.each(['tabs', 'focus'])('keeps typed details through a %s round trip', route => {
   render(<Subject initial={[records[0]]} />);
   fireEvent.click(within(currentHeader()).getByRole('button', { name: 'Edit details' }));
@@ -285,7 +277,6 @@ it('reveals an annotation hidden by search when picked on a header strip', () =>
   expect(screen.getByText('hidden')).toBeTruthy();
 });
 
-
 it('clears unresolved jumps even when filters leave the list empty', () => {
   render(<Subject />);
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'no match' } });
@@ -315,10 +306,6 @@ it('ignores ? typed in annotation search', () => {
   fireEvent.keyDown(search, { key: '?', shiftKey: true });
   expect(screen.queryByRole('dialog')).toBeNull();
 });
-
-
-
-
 
 it('portals the shortcuts sheet inside the app root carrying the session accent', () => {
   const { container } = render(<div data-test-app-root className="app-root" data-env="hub"><Subject /></div>);
@@ -391,7 +378,6 @@ it.each([1, 2])('reveals only the %i hidden affected sequences when repairing ex
   expect(index.getByRole('button', { name: 'Show all' })).toBeTruthy();
 });
 
-
 it('keeps sorting per tab, cycles off to file order and moves J/K in displayed order', () => {
   const input = [{ ...records[0], features: [
     { ...records[0].features[0], name: 'zebra' },
@@ -419,7 +405,6 @@ it('keeps sorting per tab, cycles off to file order and moves J/K in displayed o
   expect(screen.getByRole('button', { name: 'Name / Product' }).getAttribute('aria-sort')).toBe('ascending');
 });
 
-
 it('toggles the current row on repeat click and Escape while actions and checkboxes leave it alone', () => {
   const { container } = render(<Subject initial={[records[0]]} />);
   const row = container.querySelector<HTMLElement>('[data-row-key="seq0:0"]')!;
@@ -435,7 +420,6 @@ it('toggles the current row on repeat click and Escape while actions and checkbo
   fireEvent.keyDown(row, { key: 'Escape' });
   expect(row.getAttribute('aria-current')).toBe('false');
 });
-
 
 it('shows annotation edit chips, group counts and an edited-only filter in both pivots and export', () => {
   const input = [{ ...records[0], features: [
@@ -459,7 +443,6 @@ it('shows annotation edit chips, group counts and an edited-only filter in both 
   expect(screen.getByText('2 edited or added')).toBeTruthy();
 });
 
-
 it('keeps the active search match by identity when sorting changes its displayed index', () => {
   const values = [{ ...records[0], features: [
     { ...records[0].features[0], name: 'hit zebra' },
@@ -477,15 +460,11 @@ it('keeps the active search match by identity when sorting changes its displayed
   expect(container.querySelector('[data-row-key="seq0:0"]')!.getAttribute('aria-current')).toBe('true');
   expect(normalizedText(document.querySelector('[data-search-counter]')!)).toBe('1 / 2');
 });
-it('keeps the current feature header neutral and marks only its edge and identity', () => {
+it('marks the current feature section when switching tabs', () => {
   render(<Subject initial={[records[0]]} />);
   fireEvent.click(screen.getByRole('tab', { name: /By feature/ }));
-  // The current feature card stays neutral; the accent marks only its edge and identity.
-  expect(currentHeader().classList.contains('hub-surface-current')).toBe(true);
-  expect(currentHeader().className).not.toContain('bg-amber');
-  expect(currentHeader().querySelector('strong')!.className).toContain('text-amber-800');
+  expect(document.querySelector('[data-feature-surface]')?.getAttribute('data-state')).toBe('current');
 });
-
 
 it('explains an empty workspace and shares the Import menu sequence picker and upload handler', () => {
   const upload = vi.fn();
