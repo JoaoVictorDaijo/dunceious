@@ -43,7 +43,10 @@ describe('GenBank format contract', () => {
     const note = 'camel isolate alpha '.repeat(10).trim() + '.';
     expect(note).toHaveLength(200);
     const { text } = exportToGenBank([record({ features: [feature({ note })] })]);
-    expect(text.split('\n').filter(line => line.startsWith(' '.repeat(21))).every(line => line.length <= 79)).toBe(true);
+    const qualifierLines = text.split('\n').filter(line => line.startsWith(' '.repeat(21)));
+    // The note spans four lines at word boundaries, plus one /mol_type and one /standard_name.
+    expect(qualifierLines).toHaveLength(6);
+    expect(qualifierLines.every(line => line.length <= 79)).toBe(true);
     expect(annotations(text)[0].metadata?.note).toBe(note);
   });
 
@@ -53,7 +56,21 @@ describe('GenBank format contract', () => {
     const { text } = exportToGenBank([record({ features: [feature({ note, translation })] })]);
     expect(text).toContain(note);
     expect(annotations(text)[0].metadata).toMatchObject({ note, translation });
-    expect(text.split('\n').filter(line => line.trim().startsWith('/translation')).every(line => line.length <= 79)).toBe(true);
+    const translationStarts = text.split('\n').filter(line => line.trim().startsWith('/translation'));
+    // The fixture has one CDS with one /translation value.
+    expect(translationStarts).toHaveLength(1);
+    expect(translationStarts.every(line => line.length <= 79)).toBe(true);
+    const translationBlock = text.match(/^ {21}\/translation=.*(?:\n {21}[^/\n][^\n]*)*/m)?.[0];
+    const indent = ' '.repeat(21);
+    // GenBank 274.0 §3.4.12 (docs/standards/formats.md) allows columns 22–80.
+    // The 79-column export limit above leaves 58 per line: 44 after the 14-character
+    // opening, then 58 twice, leaving 40 residues and the closing quote.
+    expect(translationBlock).toBe([
+      indent + '/translation="' + 'M'.repeat(44),
+      indent + 'M'.repeat(58),
+      indent + 'M'.repeat(58),
+      indent + 'M'.repeat(40) + '"',
+    ].join('\n'));
   });
 
   it('drops non-INSDC metadata, counts each key, and silently omits internal keys', () => {

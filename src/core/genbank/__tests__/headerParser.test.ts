@@ -119,8 +119,8 @@ describe('parseHeader – moleculeType', () => {
   it.each([
     ['defaults to "dna" for a standard bp LOCUS line', ['LOCUS       TEST001   30 bp    DNA'], 'dna'],
     ['detects protein records when unit is "aa"', ['LOCUS       PROT001  150 aa            linear   UNK 01-JAN-2024'], 'protein'],
-    ['detects RNA records when unit is "mRNA"', ['LOCUS       SEQ001    50 bp    mRNA'], 'rna'],
-    ['is case-insensitive for RNA detection', ['LOCUS       SEQ002    50 bp    rRNA'], 'rna'],
+    ['detects RNA records with an "mRNA" declaration', ['LOCUS       SEQ001    50 bp    mRNA'], 'rna'],
+    ['detects RNA records with an "rRNA" declaration', ['LOCUS       SEQ002    50 bp    rRNA'], 'rna'],
     ['defaults to "dna" when no LOCUS line is present', [], 'dna'],
   ])('%s', (_label, lines, expected) => {
     expect(parseHeader(lines).moleculeType).toBe(expected);

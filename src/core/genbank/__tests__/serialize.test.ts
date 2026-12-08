@@ -267,12 +267,21 @@ describe('exportToGenBank – remote parts without their text', () => {
 });
 
 it('omits damaged gap residues without shifting features and keeps a clean LOCUS at four bp', () => {
-  const output = exportToGenBank([record({ id: 'bad', sequence: 'AC-GT' }), record({ id: 'dot', sequence: 'AC.GT' }), record({ id: 'clean', sequence: 'ACGT' })]);
+  const output = exportToGenBank([
+    record({ id: 'bad', sequence: 'AC-GT' }),
+    record({ id: 'dot', sequence: 'AC.GT' }),
+    record({
+      id: 'clean', sequence: 'ACGT',
+      features: [{ type: 'misc_feature', name: 'misc_feature', start: 2, end: 4, strand: 1 }],
+    }),
+  ]);
   expect(output.report.gapRecordsOmitted).toEqual(['bad', 'dot']);
   expect(output.text).not.toContain('bad');
   expect(output.text).not.toContain('dot');
   expect(output.text).toMatch(/^LOCUS\s+clean\s+4 bp/m);
   expect(output.text).toContain('        1 acgt\n');
+  // INSDC FT 11.4 §3.4.2.1 (docs/standards/locations.md): [2, 4) covers bases 3 and 4.
+  expect(output.text.split('\n')).toContain('     misc_feature    3..4');
 });
 
 it.each([
