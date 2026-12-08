@@ -29,9 +29,13 @@ const record: SeqRecord = { id: 'x', name: 'x', sequence: 'A'.repeat(1000), feat
   { name: 'r', type: 'CDS', start: 100, end: 500, strand: -1 },
   { name: 'wrap', type: 'gene', start: 900, end: 50, strand: 1 },
 ] };
+const roomyLanes = { maxLanes: 4, reverseLanes: 4 };
+const pack = (input = record) => packTrack(input, roomyLanes);
+const section = { key: 'x', group: null, record, rows: record.features.slice(1), total: 3 };
+
 describe('strand track packing', () => {
   it('separates strands, excludes source and retains circular parts', () => {
-    const result = packTrack(record, { maxLanes: 4, reverseLanes: 4 });
+    const result = pack();
     expect(result.parts.filter(p => p.feature.name === 'wrap').map(p => [p.start, p.end])).toEqual([[0, 50], [900, 1000]]);
     expect(result.parts.filter(p => p.strand === -1).map(p => p.feature.name)).toEqual(['r']);
     expect(result.parts.some(p => p.feature.type === 'source')).toBe(false);
@@ -46,12 +50,11 @@ describe('strand track packing', () => {
   });
   it('uses the gap before reusing a lane and respects authoritative part strands', () => {
     const mixed = { ...record, features: [{ name: 'mixed', type: 'gene', start: 0, end: 500, strand: 1 as const, segments: [{ start: 0, end: 100, strand: 1 as const }, { start: 300, end: 500, strand: -1 as const }] }, { name: 'close', type: 'gene', start: 103, end: 200, strand: 1 as const }] };
-    const result = packTrack(mixed, { maxLanes: 4, reverseLanes: 4 });
+    const result = pack(mixed);
     expect(result.forwardLanes).toBe(2); expect(result.reverseLanes).toBe(1);
   });
   it('keeps section heights deterministic from lane counts and limits rulers to seven ticks', () => {
-    const section = { key: 'x', group: null, record, rows: record.features.slice(1), total: 3 };
-    expect(trackMetrics(packTrack(record, { maxLanes: 4, reverseLanes: 4 }), true).height).toBe(42);
+    expect(trackMetrics(pack(), true).height).toBe(42);
     expect(sequenceSectionHeight(section, false)).toBe(140);
     for (const length of [10, 999, 30000, 90000000]) expect(rulerTicks(length).length).toBeLessThanOrEqual(7);
     expect(rulerTicks(30000).map(t => t.label)).toEqual(['5 kb', '10 kb', '15 kb', '20 kb', '25 kb']);
@@ -65,10 +68,8 @@ it('centres sparse mini lanes inside the fixed thirty-pixel box', () => {
   expect(metrics.height).toBe(30);
 });
 
-
 it('uses ten-pixel lanes in both densities and exact section heights while mini tracks stay unchanged', () => {
-  const section = { key: 'x', group: null, record, rows: record.features.slice(1), total: 3 };
-  const layout = packTrack(record, { maxLanes: 4, reverseLanes: 4 });
+  const layout = pack();
   const compact = trackMetrics(layout, true, 'compact');
   const comfortable = trackMetrics(layout, true, 'comfortable');
   expect([compact.laneHeight, compact.gap, compact.height]).toEqual([10, 3, 42]);
@@ -78,7 +79,7 @@ it('uses ten-pixel lanes in both densities and exact section heights while mini 
   expect(trackMetrics(layout, false, 'comfortable')).toMatchObject({ height: 30, laneHeight: 4.2, gap: 1.2 });
 });
 
-it.each([{ maxLanes: 4, reverseLanes: 4 }, { maxLanes: 3, reverseLanes: 1 }])('keeps each origin-crossing feature in one lane ($maxLanes lane limit)', options => {
+it.each([roomyLanes, { maxLanes: 3, reverseLanes: 1 }])('keeps each origin-crossing feature in one lane ($maxLanes lane limit)', options => {
   const record = createOriginCrossingRecord();
   const layout = packTrack(record, options);
   for (const [index, ranges] of [

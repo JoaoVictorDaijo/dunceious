@@ -21,14 +21,15 @@
 import { createOriginCrossingRecord } from '@/src/app/testing/fixtures/originCrossing';
 import { describe, expect, it } from 'vitest';
 import type { BioFeature, SeqRecord } from '@/src/domain/bio/types';
-import { buildSequenceSections, groupKeyOf, groupPreview, matchesAnnotation, matchesSequence, searchHits, type HubFilters, cycleRowSort, sortGroupRows } from '../hubModel';
+import { buildSequenceSections, groupKeyOf, groupPreview, matchesAnnotation, matchesSequence, searchHits, type HubFilters, type SortOrder, cycleRowSort, sortGroupRows } from '../hubModel';
 
 const feature = (name: string, type = 'CDS', strand: 1 | -1 = 1): BioFeature => ({ name, type, strand, start: 0, end: 10 });
 const record = (id: string, details: Record<string, string> = {}, features = [feature('spike')]): SeqRecord => ({
   id, name: id, sequence: 'A'.repeat(100), features: [ { ...feature('details', 'source'), metadata: details }, ...features ],
 });
 const filters = (patch: Partial<HubFilters> = {}): HubFilters => ({ query: '', types: new Set(), strand: 'all', sequenceQuery: '', needsAttention: false, ...patch });
-const sections = (records: SeqRecord[], patch: Partial<HubFilters> = {}) => buildSequenceSections(records, filters(patch), { grouped: false }, 'load');
+const sections = (records: SeqRecord[], patch: Partial<HubFilters> = {}, sort: SortOrder = 'load') =>
+  buildSequenceSections(records, filters(patch), { grouped: false }, sort);
 
 describe('hub sequence model', () => {
   it('does not use record definitions for annotation search', () => {
@@ -95,8 +96,8 @@ describe('hub sequence model', () => {
   });
   it('sorts by accession and annotation count without mutating load order', () => {
     const records = [{ ...record('a'), accession: 'Z' }, { ...record('b', {}, []), accession: 'A' }];
-    expect(buildSequenceSections(records, filters(), { grouped: false }, 'accession').map(s => s.key)).toEqual(['b', 'a']);
-    expect(buildSequenceSections(records, filters(), { grouped: false }, 'fewest').map(s => s.key)).toEqual(['b', 'a']);
+    expect(sections(records, {}, 'accession').map(s => s.key)).toEqual(['b', 'a']);
+    expect(sections(records, {}, 'fewest').map(s => s.key)).toEqual(['b', 'a']);
     expect(sections(records).map(s => s.key)).toEqual(['a', 'b']);
   });
 });
@@ -110,7 +111,6 @@ describe('hub tracks', () => {
     expect(sections([r], { types: new Set(['CDS']) })).toEqual([]);
   });
 });
-
 
 describe('sorting within groups', () => {
   it('cycles a column ascending, descending and off, and starts a new column ascending', () => {
@@ -138,7 +138,6 @@ describe('sorting within groups', () => {
   });
 });
 
-
 it('combines the edited-only filter with type, strand and query as AND', () => {
   const input = [record('marked', {}, [
     { ...feature('edited', 'gene'), hubEdit: 'edited' as const },
@@ -149,7 +148,6 @@ it('combines the edited-only filter with type, strand and query as AND', () => {
   expect(sections(input, { editedOnly: true, types: new Set(['CDS']), strand: 'rev', query: 'added' })[0].rows.map(feature => feature.name)).toEqual(['added']);
   expect(sections(input, { editedOnly: true, query: 'file' })).toEqual([]);
 });
-
 
 it('sorts origin-crossing annotations by biological start and summed length without changing load order', () => {
   const record = createOriginCrossingRecord();
