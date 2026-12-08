@@ -26,46 +26,26 @@ import { clipInterval, clipSegments, splitWrapAround } from '../intervals';
 // ---------------------------------------------------------------------------
 
 describe('clipInterval', () => {
-  it('returns the interval unchanged when it fits exactly inside the bounds', () => {
-    expect(clipInterval(2, 8, 0, 10)).toEqual({ start: 2, end: 8 });
+  it.each([
+    ['returns the interval unchanged when it fits exactly inside the bounds', 2, 8, 0, 10, { start: 2, end: 8 }],
+    ['clips the start to the minimum bound', 0, 8, 3, 10, { start: 3, end: 8 }],
+    ['clips the end to the maximum bound', 2, 15, 0, 10, { start: 2, end: 10 }],
+    ['clips both ends simultaneously', 0, 20, 5, 15, { start: 5, end: 15 }],
+    ['handles a single-position interval', 5, 6, 0, 10, { start: 5, end: 6 }],
+  ] as const)('%s', (_label, start, end, min, max, expected) => {
+    expect(clipInterval(start, end, min, max)).toEqual(expected);
   });
 
-  it('clips the start to the minimum bound', () => {
-    expect(clipInterval(0, 8, 3, 10)).toEqual({ start: 3, end: 8 });
-  });
-
-  it('clips the end to the maximum bound', () => {
-    expect(clipInterval(2, 15, 0, 10)).toEqual({ start: 2, end: 10 });
-  });
-
-  it('clips both ends simultaneously', () => {
-    expect(clipInterval(0, 20, 5, 15)).toEqual({ start: 5, end: 15 });
-  });
-
-  it('returns null when the interval is entirely before the min bound', () => {
-    expect(clipInterval(0, 3, 5, 10)).toBeNull();
-  });
-
-  it('returns null when the interval is entirely after the max bound', () => {
-    expect(clipInterval(12, 20, 0, 10)).toBeNull();
-  });
-
-  it('returns null when the interval ends exactly at the min bound', () => {
+  it.each([
+    ['returns null when the interval is entirely before the min bound', 0, 3, 5, 10, null],
+    ['returns null when the interval is entirely after the max bound', 12, 20, 0, 10, null],
     // end === min → clippedStart(5) >= clippedEnd(5)
-    expect(clipInterval(0, 5, 5, 10)).toBeNull();
-  });
-
-  it('returns null when the interval starts exactly at the max bound', () => {
-    expect(clipInterval(10, 20, 0, 10)).toBeNull();
-  });
-
-  it('handles a zero-width interval at a valid position', () => {
+    ['returns null when the interval ends exactly at the min bound', 0, 5, 5, 10, null],
+    ['returns null when the interval starts exactly at the max bound', 10, 20, 0, 10, null],
     // start === end → clippedStart >= clippedEnd → null
-    expect(clipInterval(5, 5, 0, 10)).toBeNull();
-  });
-
-  it('handles a single-position interval', () => {
-    expect(clipInterval(5, 6, 0, 10)).toEqual({ start: 5, end: 6 });
+    ['handles a zero-width interval at a valid position', 5, 5, 0, 10, null],
+  ] as const)('%s', (_label, start, end, min, max, expected) => {
+    expect(clipInterval(start, end, min, max)).toBe(expected);
   });
 });
 
@@ -108,34 +88,24 @@ describe('clipSegments', () => {
 // ---------------------------------------------------------------------------
 
 describe('splitWrapAround', () => {
-  it('returns a single segment for a non-wrap interval', () => {
-    expect(splitWrapAround(2, 8, 10)).toEqual([{ start: 2, end: 8 }]);
-  });
-
-  it('returns a single segment when start equals end (degenerate)', () => {
-    expect(splitWrapAround(5, 5, 10)).toEqual([{ start: 5, end: 5 }]);
-  });
-
-  it('splits a wrap-around interval into two segments', () => {
+  it.each([
+    ['returns a single segment for a non-wrap interval', 2, 8, 10, [{ start: 2, end: 8 }]],
+    ['returns a single segment when start equals end (degenerate)', 5, 5, 10, [{ start: 5, end: 5 }]],
     // start=8, end=3 on a length-10 sequence → [8,10) and [0,3)
-    expect(splitWrapAround(8, 3, 10)).toEqual([
-      { start: 8, end: 10 },
-      { start: 0, end: 3 },
-    ]);
-  });
-
-  it('omits the first segment when start equals seqLength', () => {
+    [
+      'splits a wrap-around interval into two segments',
+      8, 3, 10, [
+        { start: 8, end: 10 },
+        { start: 0, end: 3 },
+      ],
+    ],
     // start=10 is not < seqLength (10), so only [0,3)
-    expect(splitWrapAround(10, 3, 10)).toEqual([{ start: 0, end: 3 }]);
-  });
-
-  it('omits the second segment when end is 0', () => {
+    ['omits the first segment when start equals seqLength', 10, 3, 10, [{ start: 0, end: 3 }]],
     // end=0 → only [8,10)
-    expect(splitWrapAround(8, 0, 10)).toEqual([{ start: 8, end: 10 }]);
-  });
-
-  it('handles a full-circle wrap-around', () => {
+    ['omits the second segment when end is 0', 8, 0, 10, [{ start: 8, end: 10 }]],
     // start=0, end=0 on length 10 → start <= end, single segment [0,0)
-    expect(splitWrapAround(0, 0, 10)).toEqual([{ start: 0, end: 0 }]);
+    ['handles a full-circle wrap-around', 0, 0, 10, [{ start: 0, end: 0 }]],
+  ] as const)('%s', (_label, start, end, seqLength, expected) => {
+    expect(splitWrapAround(start, end, seqLength)).toEqual(expected);
   });
 });
