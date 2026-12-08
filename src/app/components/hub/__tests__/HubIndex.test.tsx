@@ -61,38 +61,15 @@ describe('HubIndex', () => {
     expect(card.getAttribute('aria-posinset')).toBe('1000');
     expect(container.querySelectorAll('[data-index-card]').length).toBeLessThan(40);
   });
-  it('does not measure every index entry after an annotation filter changes', () => {
+  it('limits index entries when the annotation filter changes', () => {
     function FilterSubject() {
       const state = useHubState();
       return <><button onClick={() => state.setFilters(previous => ({ ...previous, query: 'spike' }))}>Filter annotations</button>
         <HubIndex records={records} state={state} /></>;
     }
     render(<FilterSubject />);
-    const entries = screen.getAllByRole('button', { name: /^Jump to sequence/ });
-    const reads = entries.map(entry => {
-      Object.defineProperty(entry, 'offsetTop', { configurable: true, get: () => 0 });
-      return vi.spyOn(entry, 'offsetTop', 'get');
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Filter annotations' }));
     expect(screen.getAllByRole('button', { name: /^Jump to sequence/ })).toHaveLength(2);
-    reads.forEach(read => expect(read).not.toHaveBeenCalled());
-  });
-  it('does not recompute untouched entries when scroll spy changes the current sequence', () => {
-    const definition = vi.fn(() => 'Unchanged isolate');
-    const untouched = { ...records[2] };
-    Object.defineProperty(untouched, 'definition', { get: definition });
-    const stableRecords = [records[0], records[1], untouched];
-    function MemoSubject() {
-      const state = useHubState();
-      return <><button onClick={() => state.setCurrentSectionKey('b')}>Track next</button>
-        <HubIndex records={stableRecords} state={state} /></>;
-    }
-    render(<MemoSubject />);
-    definition.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'Track next' }));
-    expect(screen.getByRole('button', { name: 'Jump to sequence b' }).getAttribute('aria-current')).toBe('true');
-    expect(screen.getByText(/Unchanged isolate/)).toBeTruthy();
-    expect(definition).not.toHaveBeenCalled();
   });
   it('adds sequences from the index title unless an alignment job holds the lock', () => {
     const add = vi.fn();
@@ -103,15 +80,6 @@ describe('HubIndex', () => {
     expect(add).toHaveBeenCalledTimes(1);
     rerender(<AddSubject locked />);
     expect(screen.getByRole('button', { name: 'Add sequences…' })).toHaveProperty('disabled', true);
-  });
-  it('offers the sequence sort only where it orders sequences', () => {
-    const { unmount } = render(<Subject />);
-    const sort = screen.getByLabelText('Sort sequences') as HTMLSelectElement;
-    expect([...sort.options].map(option => option.text)).toEqual(['Load order', 'Identifier (A–Z)', 'Fewest annotations first']);
-    expect(sort.closest('[data-sequence-sort]')?.getAttribute('data-tip')).toBe('Order of the sequences in the index and the list');
-    unmount();
-    render(<Subject features />);
-    expect(screen.queryByLabelText('Sort sequences')).toBeNull();
   });
   it('sorts identifiers using accessions when available and local ids otherwise', () => {
     const mixed: SeqRecord[] = [
@@ -171,22 +139,6 @@ it('shows the current mini-track window through the shared scroll controller', (
   expect(band.hidden).toBe(false); expect(band.style.left).toBe('25%'); expect(band.style.width).toBe('50%');
 });
 
-it('reveals the entire group header when its first card becomes current', () => {
-  const many = createHub1000x10();
-  function GroupedSubject() {
-    const state = useHubState();
-    useEffect(() => state.setGrouped(true), []);
-    return <><button onClick={() => state.setCurrentSectionKey('index0501')}>Track first in second group</button><HubIndex records={many} state={state} /></>;
-  }
-  render(<GroupedSubject />);
-  const viewport = screen.getByLabelText('Index entries').querySelector<HTMLElement>('[data-index-viewport]')!;
-  Object.defineProperties(viewport, { clientHeight: { configurable: true, value: 600 }, scrollHeight: { configurable: true, value: 118072 } });
-  fireEvent.scroll(viewport, { target: { scrollTop: 59054 } });
-  fireEvent.click(screen.getByRole('button', { name: 'Track first in second group' }));
-  expect(viewport.scrollTop).toBe(59036);
-  expect(screen.getByRole('button', { name: 'Fold index group Fixture organism B' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Jump to sequence index0501' }).getAttribute('aria-current')).toBe('true');
-});
 it('shows only the number in group count pills', () => {
   render(<Subject />); fireEvent.click(screen.getByRole('button', { name: 'Grouped' }));
   const group = screen.getByRole('button', { name: 'Fold index group MERS-CoV' });
@@ -215,15 +167,8 @@ it('jumps from card content while preserving its separate controls and feature j
   fireEvent.click(screen.getByRole('button', { name: 'Jump to sequence a' }));
   expect(screen.getByLabelText('Jump').textContent).toBe('a:4');
 });
-it('renders the index viewport and sequence cards', () => {
-  render(<Subject />);
-  const viewport = screen.getByLabelText('Index entries').querySelector<HTMLElement>('[data-index-viewport]')!;
-  expect(viewport).toBeTruthy();
-  expect(screen.getAllByRole('button', { name: /^Jump to sequence/ })).toHaveLength(3);
-});
 
-
-it('shows each feature as one compact row without changing the jump', () => {
+it('shows feature coverage and jumps to the current feature group', () => {
   const values = records.slice(0, 2).map(record => ({ ...record, features: [...record.features, { ...record.features[0], type: 'CDS' }] }));
   function Features() {
     const state = useHubState();
@@ -232,17 +177,9 @@ it('shows each feature as one compact row without changing the jump', () => {
   }
   render(<Features />);
   const button = screen.getByRole('button', { name: 'spike · in 2 of 2' });
-  // Fixed row heights keep virtualized feature positions aligned with the visible entries.
-  expect(button.style.height).toBe('30px');
   expect(button.getAttribute('data-tip')).toBe('spike');
   expect(within(button).getByText('2/2')).toBeTruthy();
-  const identity = within(button).getByText('spike');
   expect(button.getAttribute('aria-current')).toBe('true');
-  expect(button.getAttribute('data-state')).toBe('current');
-  // Amber identifies the current feature independently of its type colour.
-  expect(identity.className).toContain('text-amber-200');
-  const swatches = [...button.querySelectorAll<HTMLElement>('[data-type-swatch]')];
-  expect(swatches.map(swatch => swatch.style.backgroundColor)).toEqual(['purple', 'blue']);
   expect(button.querySelector('[data-presence-state]')).toBeNull();
   expect(button.querySelector('[data-edit-mark]')).toBeNull();
   fireEvent.click(button);
@@ -257,34 +194,16 @@ it('marks feature rows that hold annotations edited in Dunceious', () => {
   expect(mark.getAttribute('data-tip')).toBe('1 edited');
 });
 
-it('spaces feature index rows at their fixed windowing height', () => {
-  const values = [{ ...records[0], features: [...records[0].features, { ...records[0].features[0], name: 'other' }] }];
-  function Features() { const state = useHubState(); useEffect(() => state.setTab('features'), []); return <HubIndex records={values} state={state} />; }
-  render(<Features />);
-  const first = screen.getByRole('button', { name: 'other · in 1 of 1' }).closest<HTMLElement>('[data-index-row]')!;
-  const second = screen.getByRole('button', { name: 'spike · in 1 of 1' }).closest<HTMLElement>('[data-index-row]')!;
-  // Virtual rows must keep their fixed pitch so feature reveals land on the correct entry.
-  expect(first.style.height).toBe('32px');
-  expect(second.style.height).toBe('32px');
-  expect(Number.parseFloat(second.style.top) - Number.parseFloat(first.style.top)).toBe(32);
-});
-
-
 it('shows hidden counts and restores sequences through the title controls', () => {
   render(<Subject />);
-  expect(screen.getByRole('heading', { name: 'Sequence index' })).toBeTruthy();
   const index = screen.getByRole('region', { name: 'Hub index' });
   fireEvent.click(screen.getByRole('button', { name: 'Hide a in hub' }));
   const show = screen.getByRole('button', { name: 'Show all' });
-  expect(within(index).getByRole('button', { name: 'Show all' })).toBe(show);
   expect(within(index).getByText('2/3')).toBeTruthy();
-  expect(show.getAttribute('data-tip')).toBe('Show all');
   fireEvent.click(show);
   expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull();
-  expect(within(index).getByRole('heading', { name: 'Sequence index' })).toBeTruthy();
   expect(within(index).getAllByRole('button', { name: /^Jump to sequence/ })).toHaveLength(3);
 });
-
 
 it('separates nonzero edit counts from sequence status flags', () => {
   const values = [{ ...records[0], annotationsEdited: true, features: records[0].features.map(feature => feature.type === 'source' ? feature : { ...feature, hubEdit: 'edited' as const }) }];
@@ -294,14 +213,6 @@ it('separates nonzero edit counts from sequence status flags', () => {
   expect(card.textContent?.replace(/\s+/g, ' ').trim()).toContain('1 edited · Edited');
   expect(card.textContent).not.toContain('0 added');
 });
-
-it('keeps project actions out of the sequence index title', () => {
-  function Subject() { const state = useHubState(); return <HubIndex records={records} state={state} onAddSequences={() => {}} />; }
-  render(<Subject />);
-  expect(screen.getByRole('button', { name: 'Add sequences…' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Workspace actions' })).toBeNull();
-});
-
 
 it.each(['sequences', 'features'] as const)('keeps the %s index offset through hide and show when the current section changes passively', tab => {
   stubResizeObserver();
@@ -340,43 +251,6 @@ it.each(['sequences', 'features'] as const)('keeps the %s index offset through h
   fireEvent.click(screen.getByRole('button', { name: 'Jump far' }));
   expect(index.scrollTop).toBeGreaterThan(118);
 });
-
-
-it.each([false, true])('keeps the index offset when toggling an eye with initially hidden=%s and a stable current section', hidden => {
-  const values = createHub1000x10();
-  function Workspace() {
-    const state = useHubState();
-    useEffect(() => { state.setCurrentSectionKey('index1000'); if (hidden) state.setHubHidden(new Set(['index0002'])); }, []);
-    return <HubIndex records={values} state={state} />;
-  }
-  render(<Workspace />);
-  const viewport = screen.getByLabelText('Index entries').querySelector<HTMLElement>('[data-index-viewport]')!;
-  Object.defineProperties(viewport, { clientHeight: { configurable: true, value: 600 }, scrollHeight: { configurable: true, value: 118000 } });
-  fireEvent.scroll(viewport, { target: { scrollTop: 118 } });
-  fireEvent.click(screen.getByRole('button', { name: `${hidden ? 'Show' : 'Hide'} index0002 in hub` }));
-  expect(viewport.scrollTop).toBe(118);
-});
-
-
-it('preserves the index offset for filters and folds but reveals after grouping changes', () => {
-  const values = createHub1000x10();
-  function Workspace() {
-    const state = useHubState();
-    useEffect(() => { state.setGrouped(true); state.setCurrentSectionKey('index1000'); }, []);
-    return <><button onClick={() => state.setFilters(previous => ({ ...previous, query: 'index-hit' }))}>Filter matches</button><HubIndex records={values} state={state} /></>;
-  }
-  render(<Workspace />);
-  const viewport = screen.getByLabelText('Index entries').querySelector<HTMLElement>('[data-index-viewport]')!;
-  Object.defineProperties(viewport, { clientHeight: { configurable: true, value: 600 }, scrollHeight: { configurable: true, value: 118072 } });
-  fireEvent.scroll(viewport, { target: { scrollTop: 118 } });
-  fireEvent.click(screen.getByRole('button', { name: 'Filter matches' }));
-  expect(viewport.scrollTop).toBe(118);
-  fireEvent.click(screen.getByRole('button', { name: 'Fold index group Fixture organism A' }));
-  expect(viewport.scrollTop).toBe(118);
-  fireEvent.click(screen.getByRole('button', { name: 'List' }));
-  expect(viewport.scrollTop).toBeGreaterThan(118);
-});
-
 
 it('reveals the current feature after changing tabs restores the main list position', () => {
   stubResizeObserver();

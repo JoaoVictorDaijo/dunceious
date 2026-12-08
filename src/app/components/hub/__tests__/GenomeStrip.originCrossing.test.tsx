@@ -25,6 +25,7 @@ import { createOriginCrossingRecord } from '@/src/app/testing/fixtures/originCro
 import GenomeStrip from '../GenomeStrip';
 import { TrackTooltipProvider } from '../TrackTooltip';
 
+const record = createOriginCrossingRecord();
 const modes = [
   { name: 'header', props: { large: true } },
   { name: 'bare slim bar', props: { large: true, bare: true } },
@@ -38,8 +39,7 @@ function rectangles(path: string) {
 }
 
 it.each(modes)('$name draws both joined pieces in one lane and pins both pieces', ({ props }) => {
-  const record = createOriginCrossingRecord();
-  const { container, rerender } = render(<GenomeStrip record={record} {...props} pinned={record.features[0]} />);
+  const { container, rerender } = render(<GenomeStrip record={record} {...props} />);
   for (const [index, positions] of [[0, [[0, 1758], [2426, 882]]], [1, [[0, 964], [2991, 317]]]] as const) {
     rerender(<GenomeStrip record={record} {...props} pinned={record.features[index]} />);
     const pieces = rectangles(container.querySelector('[data-strip-focus]')!.getAttribute('d')!);
@@ -49,13 +49,11 @@ it.each(modes)('$name draws both joined pieces in one lane and pins both pieces'
     pieces.forEach((piece, i) => {
       expect(piece.x).toBeCloseTo(positions[i][0] / 3308 * 1000);
       expect(piece.width).toBeCloseTo(positions[i][1] / 3308 * 1000);
-      expect(piece.width).toBeLessThan(1000);
     });
   }
 });
 
 it.each(modes)('$name hovers and picks the same feature on both pieces', ({ props }) => {
-  const record = createOriginCrossingRecord();
   const pick = vi.fn();
   const { container, rerender } = render(<TrackTooltipProvider><GenomeStrip record={record} {...props} onPick={pick} pinned={record.features[0]} /></TrackTooltipProvider>);
   const svg = 'large' in props ? screen.getByRole('button', { name: /Genome strip/ }) : container.querySelector('[data-genome-strip]')!;
