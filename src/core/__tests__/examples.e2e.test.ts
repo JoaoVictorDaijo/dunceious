@@ -132,6 +132,8 @@ describe(`examples/${EXAMPLES.arabidopsisChloroplast}`, () => {
         (f.segments ?? []).some(s => s.strand === 1),
     );
     expect(mixed.length).toBeGreaterThan(0);
+    // The chloroplast feature table has one CDS with both strands in its location and a /translation.
+    expect(mixed.filter(f => f?.metadata?.translation)).toHaveLength(1);
     for (const f of mixed) {
       const table = parseInt(String(f.metadata?.transl_table ?? '1'), 10);
       const { codingSeq } = extractCodingSequence(f, record.sequence);

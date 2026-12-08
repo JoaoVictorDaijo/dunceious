@@ -31,13 +31,17 @@ describe('parseBED', () => {
   });
   it('defaults a missing/NaN score to 0', () => {
     expect(parseBED('chr1\t10\t20', 'f.bed').chr1[0].data[0].value).toBe(0);
+    // The BED reader's score contract extends the missing-score fallback in docs/standards/formats.md to NaN.
+    expect(parseBED('chr1\t10\t20\tnameCol\tx', 'f.bed').chr1[0].data[0].value).toBe(0);
   });
   it('skips lines with fewer than 3 columns and NaN coordinates', () => {
     expect(parseBED('chr1\t10', 'f.bed')).toEqual({});
     expect(parseBED('chr1\tx\t20', 'f.bed')).toEqual({});
   });
   it('ignores header/#/track/browser lines and reuses one track per chrom', () => {
-    const out = parseBED('track name=x\nchr1\t0\t5\nchr1\t8\t9', 'f.bed');
+    // Numeric fields make the # and browser lines parse as rows if directive handling breaks.
+    const out = parseBED('track name=x\n#\t0\t5\nbrowser\t0\t5\nchr1\t0\t5\nchr1\t8\t9', 'f.bed');
+    expect(Object.keys(out)).toEqual(['chr1']);
     expect(out.chr1).toHaveLength(1);
     expect(out.chr1[0].data).toHaveLength(2);
   });

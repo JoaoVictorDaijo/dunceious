@@ -220,6 +220,8 @@ describe('SCU49845.gb – parse → processTransposition pipeline', () => {
   });
 
   it('every transposed feature has segments set by processTransposition', () => {
+    // Counted the SCU49845 FEATURES entries (one source, two genes and three CDS).
+    expect(transposed.features).toHaveLength(6);
     transposed.features.forEach(f => {
       expect(f.segments).toBeDefined();
       expect(f.segments!.length).toBeGreaterThan(0);
@@ -230,7 +232,9 @@ describe('SCU49845.gb – parse → processTransposition pipeline', () => {
 describe('SCU49845.gb – sequence search', () => {
   it('finds the first 10 bases of the sequence at position 0', () => {
     const first10 = record.sequence.slice(0, 10); // 'GATCCTCCAT'
-    const re = degenerateToRegex(first10);
+    // SCU49845 ORIGIN starts with gatcctccat.
+    expect(first10).toBe('GATCCTCCAT');
+    const re = degenerateToRegex('GATCCTCCAT');
     re.lastIndex = 0;
     const match = re.exec(record.sequence);
     expect(match).not.toBeNull();
@@ -243,6 +247,14 @@ describe('SCU49845.gb – sequence search', () => {
 });
 
 describe('SCU49845.gb – GenBank round-trip', () => {
+  it('keeps the partial CDS start uncertain after export and re-import', () => {
+    const [roundTripped] = parseGenBank(exportToGenBank([record]).text).records;
+    // The fixture's <1..206 CDS spans [0, 206) and the < marks its uncertain start
+    // (INSDC Feature Table 11.4 §3.4.2.1, docs/standards/locations.md).
+    const partial = roundTripped.features.find(f => f.type === 'CDS' && f.start === 0 && f.end === 206);
+    expect(partial?.segments?.[0]?.partialStart).toBe(true);
+  });
+
   it('preserves core record/feature data after export and re-import', () => {
     const exported = exportToGenBank([record]).text;
     const [roundTripped] = parseGenBank(exported).records;

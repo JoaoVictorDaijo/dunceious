@@ -128,7 +128,13 @@ it('exports source qualifiers beyond editable details without bypassing detail v
   expect(rows(text)).toHaveLength(1);
 });
 
-it.each(['<1..>10', 'complement(<1..>10)', 'join(<1..3,7..>10)', 'complement(join(<1..3,7..>10))', 'join(complement(<1..3),7..>10)'])('preserves partial endpoints through GenBank and GFF3 for %s', locationString => {
+it.each([
+  ['<1..>10', 1],
+  ['complement(<1..>10)', 1],
+  ['join(<1..3,7..>10)', 2],
+  ['complement(join(<1..3,7..>10))', 2],
+  ['join(complement(<1..3),7..>10)', 2],
+])('preserves partial endpoints through GenBank and GFF3 for %s', (locationString, rowCount) => {
   const gb = `LOCUS       s 10 bp DNA linear\nFEATURES             Location/Qualifiers\n     CDS             ${locationString}\nORIGIN\n        1 aatgaaaccc\n//`;
   const input = parseGenBank(gb).records[0];
   const gff = exportToGff3([input]).text;
@@ -137,7 +143,10 @@ it.each(['<1..>10', 'complement(<1..>10)', 'join(<1..3,7..>10)', 'complement(joi
   expect(result.features.find(f => f.type === 'CDS')?.locationString).toBe(locationString);
   expect(gff).toContain('start_range=.,1');
   expect(gff).toContain('end_range=10,.');
-  expect(rows(gff).slice(1).every(row => row[8].includes('partial=true'))).toBe(true);
+  const cdsRows = rows(gff).slice(1);
+  // Each interval in the input location contributes one CDS row after the landmark row.
+  expect(cdsRows).toHaveLength(rowCount);
+  expect(cdsRows.every(row => row[8].includes('partial=true'))).toBe(true);
 });
 
 it('remaps repeated imported IDs within each record independently', () => {

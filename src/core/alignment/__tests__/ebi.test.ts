@@ -123,7 +123,12 @@ describe('EBI round-trip assumptions', () => {
   it('accepts protein X and rejects a returned stop that the preflight stripped before sending', () => {
     const submission = submit([{ id: 'p1', sequence: 'MKX*', moleculeType: 'protein' }, { id: 'p2', sequence: 'MX', moleculeType: 'protein' }]);
     expect(submission.fasta).toBe('>s1\nMKX\n>s2\nMX\n');
-    expect(remapAlignment('>s1\nMKX\n>s2\nM-X\n', submission).ok).toBe(true);
+    const accepted = remapAlignment('>s1\nMKX\n>s2\nM-X\n', submission);
+    expect(accepted.ok).toBe(true);
+    // The dated EBI result contract in docs/standards/formats.md appends a stop for p1 and a gap for p2.
+    if (accepted.ok) expect(accepted.records.map(record => [record.id, record.sequence])).toEqual([
+      ['p1', 'MKX*'], ['p2', 'M-X-'],
+    ]);
     expect(remapAlignment('>s1\nMKX*\n>s2\nM-X-\n', submission)).toEqual({ ok: false, reason: 'The returned sequence for s1 differs from the submitted sequence.' });
   });
 });
