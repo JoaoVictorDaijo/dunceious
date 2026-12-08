@@ -37,7 +37,10 @@ describe('NCBI genetic codes', () => {
   });
 
   it.each(ids)('translates every codon of table %i like the NCBI table', id => {
-    for (const [codon, residue] of Object.entries(oracle.tables[id].codons)) {
+    const codons = Object.entries(oracle.tables[id].codons);
+    // The fixture enumerates A, C, G and T at each of three positions (4 × 4 × 4).
+    expect(codons).toHaveLength(64);
+    for (const [codon, residue] of codons) {
       expect(translateSequence(codon, id), `table ${id} ${codon}`).toBe(residue);
       expect(translateSequence(codon.toLowerCase().replace(/t/g, 'u'), id), `table ${id} lowercase RNA ${codon}`).toBe(residue);
     }
