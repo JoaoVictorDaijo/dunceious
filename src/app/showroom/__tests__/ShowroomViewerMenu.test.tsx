@@ -19,7 +19,7 @@
  */
 
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, installCanvasRecorder, render, stubResizeObserver } from '@/src/app/testing/renderHarness';
 import { UiEffectsContext } from '@/src/app/components/uiEffects';
 import GenomeViewer from '@/src/app/viewer/GenomeViewer';
@@ -56,23 +56,21 @@ function ForcedMenu({ explain, onRemoveRecord }: { explain: (id: ExplainId) => v
   </UiEffectsContext.Provider>;
 }
 
-describe("the viewer's record menu under the showroom's effects", () => {
-  it('explains instead of writing the clipboard or confirming a removal', async () => {
-    const explain = vi.fn();
-    const onRemoveRecord = vi.fn();
-    const nativeConfirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const view = render(<ForcedMenu explain={explain} onRemoveRecord={onRemoveRecord} />);
-    const open = () => fireEvent.contextMenu(view.container.querySelector<HTMLElement>('[data-viewer-record="wuhan"]')!);
+it('explains viewer actions without writing the clipboard or confirming a removal', async () => {
+  const explain = vi.fn();
+  const onRemoveRecord = vi.fn();
+  const nativeConfirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const view = render(<ForcedMenu explain={explain} onRemoveRecord={onRemoveRecord} />);
+  const open = () => fireEvent.contextMenu(view.container.querySelector<HTMLElement>('[data-viewer-record="wuhan"]')!);
 
-    open();
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: /Copy Sequence/ })); });
-    expect(explain).toHaveBeenCalledExactlyOnceWith('copy');
-    expect(writeText).not.toHaveBeenCalled();
+  open();
+  await act(async () => { fireEvent.click(view.getByRole('button', { name: /Copy Sequence/ })); });
+  expect(explain).toHaveBeenCalledExactlyOnceWith('copy');
+  expect(writeText).not.toHaveBeenCalled();
 
-    open();
-    fireEvent.click(view.getByRole('button', { name: /Remove Sequence/ }));
-    expect(explain.mock.calls).toEqual([['copy'], ['remove-record']]);
-    expect(nativeConfirm).not.toHaveBeenCalled();
-    expect(onRemoveRecord).not.toHaveBeenCalled();
-  });
+  open();
+  fireEvent.click(view.getByRole('button', { name: /Remove Sequence/ }));
+  expect(explain.mock.calls).toEqual([['copy'], ['remove-record']]);
+  expect(nativeConfirm).not.toHaveBeenCalled();
+  expect(onRemoveRecord).not.toHaveBeenCalled();
 });
