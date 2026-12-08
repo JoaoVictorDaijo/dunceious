@@ -47,8 +47,9 @@ describe('loadSampleRecords', () => {
 
   it('alignment as loaded equals the bundled FASTA', () => {
     const rows = alignedRows();
-    expect(loadSampleRecords()).toHaveLength(rows.size);
-    for (const record of loadSampleRecords()) {
+    const records = loadSampleRecords();
+    expect(records).toHaveLength(rows.size);
+    for (const record of records) {
       expect(record.alignedSequence).toBe(rows.get(record.id));
     }
   });
@@ -73,7 +74,7 @@ describe('loadSampleRecords', () => {
   });
 });
 
-it('pins every curated sample import note without showing notes in the showroom', () => {
+it('pins every curated sample import note', () => {
   const notes = ['phage-t7-NC_001604.gb', 'phage-13a-NC_011045.gb', 'phage-t3-NC_003298.gb'].flatMap(filename => {
     const response = handleBioMessage({ type: 'PARSE_GENBANK', filename, content: readExample(`nucleotide/t7-phages/${filename}`) });
     expect(response.type).toBe('PARSE_SUCCESS');

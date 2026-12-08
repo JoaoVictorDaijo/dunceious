@@ -27,6 +27,7 @@ import { clearAlignConsent } from '@/src/app/logic/alignConsentPref';
 import { runInlineSearch } from '@/src/app/logic/runInlineSearch';
 import { loadSampleRecords } from '../sampleWorkspace';
 import Showroom from '../Showroom';
+import { explanation, gotIt, stubOrientation } from './showroomTestKit';
 
 vi.mock('@/src/app/viewer/GenomeViewer', () => ({
   default: ({ searchResults, currentSearchIdx, activeSelection }: ComponentProps<typeof GenomeViewer>) => <>
@@ -38,14 +39,10 @@ vi.mock('@/src/app/viewer/GenomeViewer', () => ({
 
 beforeEach(() => {
   clearAlignConsent();
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    media: query, matches: query === '(orientation: landscape)', addEventListener: () => {}, removeEventListener: () => {},
-  }));
+  stubOrientation(true);
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const explanation = (title: string) => screen.getByRole('dialog', { name: title });
-const gotIt = () => fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
 const sidebar = () => screen.getByRole('complementary', { name: 'Sidebar' });
 
 function startSession() {
