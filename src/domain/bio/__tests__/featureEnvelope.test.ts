@@ -28,27 +28,22 @@ const feature = (patch: Partial<BioFeature>): BioFeature => ({
 });
 
 describe('featureEnvelope', () => {
-  it('uses extrema for unsorted ordinary parts', () => {
-    expect(featureEnvelope(feature({ segments: [{ start: 180, end: 900 }, { start: 100, end: 130 }] })))
-      .toEqual({ start: 100, end: 900 });
-  });
-
-  it('preserves declared circular intent when the parts leave a gap at the origin', () => {
-    expect(featureEnvelope(feature({ start: 80, end: 20,
-      segments: [{ start: 70, end: 85 }, { start: 90, end: 95 }, { start: 5, end: 15 }, { start: 18, end: 30 }] })))
-      .toEqual({ start: 70, end: 30 });
-  });
-
-  it('derives an origin-crossing join from its parts even with a stale linear envelope', () => {
-    expect(featureEnvelope(feature({ start: 0, end: 100,
-      segments: [{ start: 98, end: 100 }, { start: 0, end: 4 }] })))
-      .toEqual({ start: 98, end: 4 });
-  });
-
-  it('covers the out-of-order interior parts of an origin join', () => {
+  it.each<[string, Partial<BioFeature>, { start: number; end: number }]>([
+    ['uses extrema for unsorted ordinary parts',
+      { segments: [{ start: 180, end: 900 }, { start: 100, end: 130 }] },
+      { start: 100, end: 900 }],
+    ['preserves declared circular intent when the parts leave a gap at the origin',
+      { start: 80, end: 20, segments: [{ start: 70, end: 85 }, { start: 90, end: 95 }, { start: 5, end: 15 }, { start: 18, end: 30 }] },
+      { start: 70, end: 30 }],
+    ['derives an origin-crossing join from its parts even with a stale linear envelope',
+      { start: 0, end: 100, segments: [{ start: 98, end: 100 }, { start: 0, end: 4 }] },
+      { start: 98, end: 4 }],
     // join(10..12,1..2,7..8,3..4)
-    const segments = [{ start: 9, end: 12 }, { start: 0, end: 2 }, { start: 6, end: 8 }, { start: 2, end: 4 }];
-    expect(featureEnvelope(feature({ segments }))).toEqual({ start: 9, end: 8 });
+    ['covers the out-of-order interior parts of an origin join',
+      { segments: [{ start: 9, end: 12 }, { start: 0, end: 2 }, { start: 6, end: 8 }, { start: 2, end: 4 }] },
+      { start: 9, end: 8 }],
+  ])('%s', (_name, patch, envelope) => {
+    expect(featureEnvelope(feature(patch))).toEqual(envelope);
   });
 
   it.each(['join', 'order'])('uses written order for nested complement(%s) envelopes', operator => {
