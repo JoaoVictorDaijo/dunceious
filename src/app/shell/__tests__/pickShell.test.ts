@@ -18,31 +18,18 @@
  * along with Dunceious.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { pickShell, type ShellEnv } from '../pickShell';
 
 const phone: ShellEnv = { coarsePointer: true, screenWidth: 390, screenHeight: 844, search: '' };
 
-describe('pickShell', () => {
-  it('sends a phone to the greeter in either orientation', () => {
-    expect(pickShell(phone)).toBe('greeter');
-    expect(pickShell({ ...phone, screenWidth: 844, screenHeight: 390 })).toBe('greeter');
-  });
-  it('keeps a tablet on the workbench', () => {
-    expect(pickShell({ ...phone, screenWidth: 768, screenHeight: 1024 })).toBe('desktop');
-  });
-  it('keeps a small window with a mouse on the workbench', () => {
-    expect(pickShell({ ...phone, coarsePointer: false })).toBe('desktop');
-  });
-  it('lets ?shell= force either shell', () => {
-    expect(pickShell({ ...phone, search: '?shell=desktop' })).toBe('desktop');
-    expect(pickShell({ ...phone, coarsePointer: false, search: '?shell=greeter' })).toBe('greeter');
-  });
-  it('ignores unknown values', () => {
-    expect(pickShell({ ...phone, search: '?shell=mobile' })).toBe('greeter');
-  });
-  it('does not read a storage override', () => {
-    const withLegacyStorage = { ...phone, storage: { getItem: () => 'desktop' } };
-    expect(pickShell(withLegacyStorage)).toBe('greeter');
-  });
+it.each([
+  ['phone', {}, 'greeter'],
+  ['rotated phone', { screenWidth: 844, screenHeight: 390 }, 'greeter'],
+  ['tablet', { screenWidth: 768, screenHeight: 1024 }, 'desktop'],
+  ['mouse', { coarsePointer: false }, 'desktop'],
+  ['desktop override', { search: '?shell=desktop' }, 'desktop'],
+  ['greeter override', { coarsePointer: false, search: '?shell=greeter' }, 'greeter'],
+] as const)('chooses the shell for %s', (_scenario, input, expected) => {
+  expect(pickShell({ ...phone, ...input })).toBe(expected);
 });

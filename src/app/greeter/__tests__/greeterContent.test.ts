@@ -45,7 +45,8 @@ function features(record: string): Feature[] {
   });
 }
 
-const cds = features(genbank).filter((f) => f.type === 'CDS');
+const referenceFeatures = features(genbank);
+const cds = referenceFeatures.filter(f => f.type === 'CDS');
 const spansOf = (location: string) => [...location.matchAll(/(\d+)\.\.(\d+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
 const locationOf = (g: (typeof GENES)[number]) =>
   g.segments.length > 1 ? `join(${g.segments.map(([s, e]) => `${s}..${e}`).join(',')})` : `${g.start}..${g.end}`;
@@ -91,14 +92,14 @@ describe('greeter content', () => {
   it('finds every exact promoter hit, each ending on an annotated T7 promoter', () => {
     const hits = [...sequence.matchAll(new RegExp(`(?=${PROMOTER_MOTIF})`, 'g'))].map((m) => m.index! + 1);
     expect(hits).toEqual([...PROMOTER_HITS]);
-    const promoters = new Map(features(genbank).filter((f) => f.type === 'regulatory').map((f) => [f.location, f.qualifiers.note]));
+    const promoters = new Map(referenceFeatures.filter(f => f.type === 'regulatory').map((f) => [f.location, f.qualifiers.note]));
     for (const hit of hits) expect(promoters.get(String(hit + PROMOTER_MOTIF.length - 1)), String(hit)).toMatch(/^T7 promoter phi/);
   });
 
   it('shows each phage its own annotated gene 10 promoter', () => {
     const [t7, phage13a, t3] = PHI10_PROMOTERS;
     expect(at(t7.start, t7.sequence.length)).toBe(t7.sequence);
-    expect(features(genbank).find((f) => f.location === String(t7.start + 17))!.qualifiers.note).toBe('T7 promoter phi10');
+    expect(referenceFeatures.find((f) => f.location === String(t7.start + 17))!.qualifiers.note).toBe('T7 promoter phi10');
     for (const [{ start, sequence: shown }, file, note] of [
       [phage13a, 'phage-13a-NC_011045.gb', 'phi10'],
       [t3, 'phage-t3-NC_003298.gb', 'T3 promoter phi10'],
