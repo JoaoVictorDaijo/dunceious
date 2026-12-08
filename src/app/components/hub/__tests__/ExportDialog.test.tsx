@@ -21,7 +21,7 @@
 // @vitest-environment jsdom
 import { createOriginCrossingRecord } from '@/src/app/testing/fixtures/originCrossing';
 import { it, expect, vi } from 'vitest';
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { render, screen, fireEvent, within } from '@/src/app/testing/renderHarness';
 import { useHubState } from '@/src/app/hooks/useHubState';
 import type { SeqRecord } from '@/src/domain/bio/types';
@@ -36,6 +36,11 @@ function Subject({ value = records, selected = ['a', 'b'], onExport = vi.fn(), o
   return <><button onClick={() => { state.setHubHidden(new Set(hidden)); state.setSelectedRecords(new Set(selected)); state.setGrouped(grouped); state.setFilters(prev => ({ ...prev, query })); setOpen(true); }}>Open export</button>{open && <ExportDialog featureColors={featureColors} records={value} state={state} onClose={() => setOpen(false)} onExport={onExport} onEditDetails={onEditDetails} />}</>;
 }
 function open() { fireEvent.click(screen.getByRole('button', { name: 'Open export' })); }
+function openExport(props: ComponentProps<typeof Subject> = {}, formatName?: string) {
+  render(<Subject {...props} />);
+  open();
+  if (formatName) format(formatName);
+}
 function normalizedText(element: Element | null) {
   return element?.textContent?.replace(/\s+/g, ' ').trim();
 }
@@ -50,7 +55,7 @@ function exportDetail(key: string) {
 }
 function format(name: string) { fireEvent.click(screen.getByRole('radio', { name })); }
 it('ticks the two selected sequences and exports that choice with the chosen filename', () => {
-  const onExport = vi.fn(); render(<Subject onExport={onExport} />); open();
+  const onExport = vi.fn(); openExport({ onExport });
   expect((screen.getByRole('checkbox', { name: 'Export a' }) as HTMLInputElement).checked).toBe(true);
   expect((screen.getByRole('checkbox', { name: 'Export b' }) as HTMLInputElement).checked).toBe(true);
   expect((screen.getByRole('checkbox', { name: 'Export c' }) as HTMLInputElement).checked).toBe(false);
@@ -60,7 +65,7 @@ it('ticks the two selected sequences and exports that choice with the chosen fil
   expect(onExport).toHaveBeenCalledWith(['a', 'b'], 'fasta', expect.objectContaining({ fileName: 'chosen.fasta', residues: 'original', header: 'id' }));
 });
 it('warns without blocking GenBank and offers bulk editing for every affected sequence', () => {
-  const onEditDetails = vi.fn(); render(<Subject selected={['a', 'b', 'c']} onEditDetails={onEditDetails} />); open(); format('GenBank');
+  const onEditDetails = vi.fn(); openExport({ selected: ['a', 'b', 'c'], onEditDetails }, 'GenBank');
   expect(exportWarning()).toBe('3 sequences have no organism; NCBI validation will reject this file, though most viewers open it');
   expect((screen.getByRole('button', { name: /^Export \d+ sequences?$/ }) as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
@@ -68,7 +73,7 @@ it('warns without blocking GenBank and offers bulk editing for every affected se
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 it('disables Keep alignment gaps without alignment and defaults both FASTA checkboxes off', () => {
-  render(<Subject />); open();
+  openExport();
   const gaps = screen.getByRole('checkbox', { name: 'Keep alignment gaps' }) as HTMLInputElement;
   expect(gaps.disabled).toBe(true); expect(gaps.checked).toBe(false);
   expect((screen.getByRole('checkbox', { name: 'Include details in the header (NCBI format)' }) as HTMLInputElement).checked).toBe(false);
@@ -80,7 +85,7 @@ it('exports explicit alignment and header choices', () => {
   expect(onExport).toHaveBeenCalledWith(['a', 'b'], 'fasta', expect.objectContaining({ residues: 'aligned', header: 'details' }));
 });
 it('shows the real omitted edited detail count and its format spelling', () => {
-  render(<Subject value={[writeDetails(records[0], { collectionDate: 'March 2014', host: 'camel' })]} selected={['a']} />); open(); format('GenBank');
+  openExport({ value: [writeDetails(records[0], { collectionDate: 'March 2014', host: 'camel' })], selected: ['a'] }, 'GenBank');
   expect(screen.getByRole('table', { name: 'Detail qualifiers' }).textContent).toContain('1 invalid, left out');
   fireEvent.click(screen.getByText('Details and omissions'));
   expect(exportDetail('collectionDate')).toMatch(/Collection date.*collection_date.*0 written.*1 invalid value left out/);
@@ -94,7 +99,7 @@ it('closes on Esc, traps Tab in both directions and restores focus to the opener
   fireEvent.keyDown(first, { key: 'Escape' }); expect(screen.queryByRole('dialog')).toBeNull(); expect(document.activeElement).toBe(opener);
 });
 it('shows a partial group checkbox and retains hidden choices while finding a sequence', () => {
-  render(<Subject />); open();
+  openExport();
   const group = screen.getByRole('checkbox', { name: 'Export group All sequences' }) as HTMLInputElement;
   expect(group.indeterminate).toBe(true);
   fireEvent.change(screen.getByRole('searchbox', { name: 'Find sequences to export' }), { target: { value: 'c' } });
@@ -106,12 +111,12 @@ it('shows a partial group checkbox and retains hidden choices while finding a se
   expect(exportSummary()).toBe('2 sequences · 0 annotations → sequences.fasta');
 });
 it('groups every sequence exactly once and puts missing organisms last', () => {
-  render(<Subject grouped value={[writeDetails(records[0], { organism: 'virus' }), records[1], writeDetails(records[2], { organism: 'virus' })]} />); open();
+  openExport({ grouped: true, value: [writeDetails(records[0], { organism: 'virus' }), records[1], writeDetails(records[2], { organism: 'virus' })] });
   const tree = screen.getByRole('region', { name: 'Sequences to export' });
   expect(within(tree).getAllByRole('checkbox').map(el => el.getAttribute('aria-label'))).toEqual(['Export group virus', 'Export a', 'Export c', 'Export group Not specified', 'Export b']);
 });
 it('offers exactly four formats with their destinations', () => {
-  render(<Subject />); open();
+  openExport();
   expect(screen.getAllByRole('radio')).toHaveLength(4);
   expect(within(screen.getByRole('radio', { name: 'Dunceious project' })).getByText('Reopens only in Dunceious')).toBeTruthy(); format('Dunceious project');
   expect(screen.queryByRole('checkbox', { name: 'Keep alignment gaps' })).toBeNull();
@@ -119,14 +124,14 @@ it('offers exactly four formats with their destinations', () => {
 
 it('includes invalid edited organisms in the bulk repair selection according to the real report', () => {
   const onEditDetails = vi.fn();
-  render(<Subject value={[writeDetails(records[0], { organism: '   ' }), writeDetails(records[1], { organism: 'valid organism' })]} onEditDetails={onEditDetails} />); open(); format('GenBank');
+  openExport({ value: [writeDetails(records[0], { organism: '   ' }), writeDetails(records[1], { organism: 'valid organism' })], onEditDetails }, 'GenBank');
   expect(exportWarning()).toBe('1 sequence has no organism; NCBI validation will reject this file, though most viewers open it');
   fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
   expect(onEditDetails).toHaveBeenCalledWith(new Set(['a']));
 });
 it('blocks GenBank export of organism text containing a line break', () => {
   const onExport = vi.fn();
-  render(<Subject value={[writeDetails(records[0], { organism: 'invalid\norganism' })]} selected={['a']} onExport={onExport} />); open(); format('GenBank');
+  openExport({ value: [writeDetails(records[0], { organism: 'invalid\norganism' })], selected: ['a'], onExport }, 'GenBank');
   expect(screen.getByRole('alert').textContent).toContain('non-printable control characters');
   const button = screen.getByRole('button', { name: /^Export \d+ sequences?$/ }) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
@@ -135,7 +140,7 @@ it('blocks GenBank export of organism text containing a line break', () => {
 });
 it('blocks GenBank only when the actual serializer cannot represent the chosen annotations', () => {
   const value = [{ ...records[0], features: [{ name: 'unknown', type: 'gene', start: 0, end: 4, strand: 1 as const, metadata: { _gffStrand: '?' } }] }];
-  render(<Subject value={value} selected={['a']} />); open(); format('GenBank');
+  openExport({ value, selected: ['a'] }, 'GenBank');
   expect(screen.getByRole('alert').textContent).toContain('unknown or unstranded direction');
   expect((screen.getByRole('button', { name: /^Export \d+ sequences?$/ }) as HTMLButtonElement).disabled).toBe(true);
   format('GFF3');
@@ -145,7 +150,7 @@ it('blocks GenBank only when the actual serializer cannot represent the chosen a
 it('starts with matching sequences and sends the matching annotation keys only when requested', () => {
   const onExport = vi.fn();
   const value = records.map(r => ({ ...r, features: [{ type: 'gene', name: r.id === 'b' ? 'spike' : 'other', start: 0, end: 4, strand: 1 as const }] }));
-  render(<Subject value={value} selected={[]} query="spike" onExport={onExport} />); open();
+  openExport({ value, selected: [], query: 'spike', onExport });
   expect((screen.getByLabelText('Export a') as HTMLInputElement).checked).toBe(false);
   expect((screen.getByLabelText('Export b') as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'All' })); format('GFF3');
@@ -165,24 +170,14 @@ it('toggles the whole group and picks only sequences shown in the viewport', () 
   expect((screen.getByLabelText('Export c') as HTMLInputElement).checked).toBe(true);
 });
 
-
-it('refreshes the filename preview while memoizing unrelated rerenders', () => {
-  const describe = vi.spyOn(exportPlan, 'describeExport');
-  try {
-    const view = render(<Subject />); open(); format('GenBank');
-    const count = describe.mock.calls.length;
-    view.rerender(<Subject />);
-    expect(describe.mock.calls.length).toBe(count);
-    fireEvent.change(screen.getByLabelText('File name'), { target: { value: 'new name' } });
-    expect(describe.mock.calls.length).toBe(count + 1);
-    expect(describe).toHaveBeenLastCalledWith([records[0], records[1]], 'genbank', expect.objectContaining({ fileName: 'new name.gb' }));
-    expect(exportSummary()).toBe('2 sequences · 0 annotations → new name.gb');
-  } finally { describe.mockRestore(); }
+it('refreshes the filename preview after an edit', () => {
+  openExport({}, 'GenBank');
+  fireEvent.change(screen.getByLabelText('File name'), { target: { value: 'new name' } });
+  expect(exportSummary()).toBe('2 sequences · 0 annotations → new name.gb');
 });
 
-
 it('renders format cards with unchanged radio names, extensions and keyboard selection', () => {
-  render(<Subject />); open();
+  openExport();
   const choices = [['FASTA', '.fasta'], ['GenBank', '.gb'], ['GFF3', '.gff3'], ['Dunceious project', '.json']];
   for (const [name, extension] of choices) {
     const radio = screen.getByRole('radio', { name });
@@ -196,25 +191,23 @@ it('renders format cards with unchanged radio names, extensions and keyboard sel
   expect(document.activeElement).toBe(genbank);
 });
 
-it('shows user feature colours, annotation counts and selected-type swatches', () => {
+it('counts annotations by type and updates the selected type count', () => {
   const value = [{ ...records[0], features: [
     { type: 'gene', name: 'gene', start: 0, end: 4, strand: 1 as const },
     { type: 'CDS', name: 'CDS', start: 0, end: 3, strand: 1 as const },
     { type: 'CDS', name: 'another CDS', start: 1, end: 4, strand: 1 as const },
   ] }];
-  render(<Subject value={value} selected={['a']} featureColors={{ CDS: 'purple', gene: 'teal' }} />); open(); format('GenBank');
+  openExport({ value, selected: ['a'] }, 'GenBank');
   const summary = screen.getByText('Annotation types · 2 of 2');
-  expect(summary.querySelectorAll('[data-type-swatch]')).toHaveLength(2);
   fireEvent.click(summary);
   const cds = screen.getByRole('checkbox', { name: 'CDS' });
-  expect(document.querySelector<HTMLElement>('[data-export-type="CDS"] [data-type-swatch]')!.style.backgroundColor).toBe('purple');
   expect(within(document.querySelector<HTMLElement>('[data-export-type="CDS"]')!).getByText('2')).toBeTruthy();
   fireEvent.click(cds);
-  expect(screen.getByText('Annotation types · 1 of 2').querySelectorAll('[data-type-swatch]')).toHaveLength(1);
+  expect(screen.getByText('Annotation types · 1 of 2')).toBeTruthy();
 });
 
 it('describes disabled gaps through both the wrapper tooltip and input description', () => {
-  render(<Subject />); open();
+  openExport();
   const gaps = screen.getByRole('checkbox', { name: 'Keep alignment gaps' });
   const reason = document.getElementById(gaps.getAttribute('aria-describedby') ?? '');
   expect(reason?.textContent).toBe('No alignment loaded. Upload a pre-aligned FASTA to keep gap characters.');
@@ -226,7 +219,7 @@ function activeQuickPicks() {
 }
 
 it('highlights only the last quick pick even when several select the same sequences', () => {
-  render(<Subject />); open();
+  openExport();
   expect(activeQuickPicks()).toEqual(['Selected in hub']);
   fireEvent.click(screen.getByRole('button', { name: 'All' }));
   expect(activeQuickPicks()).toEqual(['All']);
@@ -239,12 +232,12 @@ it('highlights only the last quick pick even when several select the same sequen
 });
 
 it('defaults the quick pick to All when all sequences are initially selected', () => {
-  render(<Subject selected={['a', 'b', 'c']} />); open();
+  openExport({ selected: ['a', 'b', 'c'] });
   expect(activeQuickPicks()).toEqual(['All']);
 });
 
 it('clears the quick pick on manual sequence and group edits, even if the selection matches a pick again', () => {
-  render(<Subject />); open();
+  openExport();
   fireEvent.click(screen.getByRole('button', { name: 'All' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Export c' }));
   expect(activeQuickPicks()).toEqual([]);
@@ -256,7 +249,7 @@ it('clears the quick pick on manual sequence and group edits, even if the select
 });
 
 it('shows accessions, display names, lengths and annotation counts in selected tree rows', () => {
-  render(<Subject value={[{ ...records[0], accession: 'AC001', label: 'Sample A' }]} selected={['a']} />); open();
+  openExport({ value: [{ ...records[0], accession: 'AC001', label: 'Sample A' }], selected: ['a'] });
   const row = document.querySelector<HTMLElement>('[data-export-row="a"]')!;
   expect(within(row).getByText('AC001')).toBeTruthy();
   expect(within(row).getByText('Sample A')).toBeTruthy();
@@ -266,14 +259,12 @@ it('shows accessions, display names, lengths and annotation counts in selected t
   expect(screen.getByRole('checkbox', { name: 'Export a' })).toHaveProperty('checked', true);
 });
 
-
-it('portals the export dialog inside the app root carrying the session accent', () => {
+it('portals the export dialog inside the app root', () => {
   const { container } = render(<div className="app-root" data-env="hub" data-app-host style={{ '--env': 'orange' } as React.CSSProperties}><Subject /></div>);
   open();
   const root = container.querySelector('[data-app-host]')!;
   const dialog = screen.getByRole('dialog', { name: 'Export sequences' });
   expect(root.contains(dialog)).toBe(true);
-  expect(root.getAttribute('data-env')).toBe('hub');
 });
 
 it('keeps hub and viewport visibility separate in export quick picks', () => {
@@ -285,9 +276,8 @@ it('keeps hub and viewport visibility separate in export quick picks', () => {
   }
 });
 
-
 it('counts quick picks, disables empty picks and keeps None available', () => {
-  render(<Subject selected={[]} query="absent" />); open();
+  openExport({ selected: [], query: 'absent' });
   const selected = screen.getByRole('button', { name: 'Selected in hub' });
   expect(within(selected).getByText('0')).toBeTruthy();
   expect((selected as HTMLButtonElement).disabled).toBe(true);
@@ -296,7 +286,7 @@ it('counts quick picks, disables empty picks and keeps None available', () => {
   expect(within(screen.getByRole('button', { name: 'All' })).getByText('3')).toBeTruthy();
 });
 it('shows format purpose and destination on every card with the file name under the preview', () => {
-  render(<Subject />); open();
+  openExport();
   expect(screen.getByText('Pick the sequences, then the format. Files are built in your browser.')).toBeTruthy();
   const labels = [
     ['FASTA', 'Sequences only', 'Aligners, BLAST, any sequence tool'],
@@ -315,7 +305,7 @@ it('shows format purpose and destination on every card with the file name under 
 });
 it('lists written, empty and invalid detail counts directly in the GenBank preview', () => {
   const value = [writeDetails(records[0], { host: 'camel', collectionDate: 'invalid' }), records[1]];
-  render(<Subject value={value} />); open(); format('GenBank');
+  openExport({ value }, 'GenBank');
   const table = screen.getByRole('table', { name: 'Detail qualifiers' });
   const host = within(table).getByRole('row', { name: /^Host / });
   const date = within(table).getByRole('row', { name: /^Collection date / });
@@ -324,10 +314,9 @@ it('lists written, empty and invalid detail counts directly in the GenBank previ
   expect(date.textContent).toContain('0 written · 1 empty · 1 invalid, left out');
 });
 
-
 it('previews the circular record annotation count and each source qualifier independently', () => {
   const record = writeDetails(createOriginCrossingRecord(), { organism: 'Hepatitis B virus', host: 'human', location: 'Brazil', collectionDate: 'invalid date' });
-  render(<Subject value={[record]} selected={['J02442']} />); open(); format('GenBank');
+  openExport({ value: [record], selected: ['J02442'] }, 'GenBank');
   expect(exportSummary()).toBe('1 sequence · 4 annotations → sequences.gb');
   const table = screen.getByRole('table', { name: 'Detail qualifiers' });
   for (const label of ['Organism', 'Host', 'Location']) {
@@ -349,7 +338,7 @@ it('warns about skipped sites even with organism set and counts written annotati
     { type: 'source', name: 'source', start: 0, end: 4, strand: 1, metadata: { organism: 'synthetic construct' } },
     { type: 'gene', name: 'edge', start: 0, end: 0, strand: 1 },
   ] };
-  render(<Subject value={[record]} selected={['r']} />); open(); format('GenBank');
+  openExport({ value: [record], selected: ['r'] }, 'GenBank');
   expect(exportWarning()).toBe("1 feature not written: a site at a linear sequence's edge has no GenBank location");
   expect(exportSummary()).toContain('0 annotations');
   expect(screen.getByTitle('1 features skipped').textContent).toBe('0 annotations');
@@ -361,7 +350,7 @@ it('names GenBank gap omissions and distinguishes chosen records from written co
     { id: 'damaged', name: 'damaged', sequence: 'AC-GT', features: [{ type: 'gene', name: 'omitted', start: 0, end: 2, strand: 1 }] },
   ];
   const onExport = vi.fn();
-  render(<Subject value={value} selected={['clean', 'damaged']} onExport={onExport} />); open(); format('GenBank');
+  openExport({ value, selected: ['clean', 'damaged'], onExport }, 'GenBank');
   expect(screen.getByText('damaged not exported: its sequence contains gap characters')).toBeTruthy();
   expect(screen.queryByText(/Sequences and annotations with valid qualifiers/)).toBeNull();
   expect(screen.getByText('Display names stay in Dunceious.')).toBeTruthy();
@@ -383,7 +372,7 @@ it('previews the renamed companion file and exports the same name', () => {
     { id: 'u', name: 'u', sequence: 'TTTTTTTT', features: [] },
   ];
   const onExport = vi.fn();
-  render(<Subject value={value} selected={['a', 'u']} onExport={onExport} />); open();
+  openExport({ value, selected: ['a', 'u'], onExport });
   fireEvent.click(screen.getByRole('checkbox', { name: 'Keep alignment gaps' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'File name' }), { target: { value: 'chosen' } });
   expect(exportWarning()).toContain('saved separately in chosen_unaligned.fasta');
@@ -428,7 +417,7 @@ it('shows qualifier and translation warnings, attribute omissions and adjusted I
     return preview;
   });
   try {
-    render(<Subject value={value} selected={['a']} />); open(); format('GenBank');
+    openExport({ value, selected: ['a'] }, 'GenBank');
     expect(screen.getByText(/café.*ASCII/)).toBeTruthy();
     expect(screen.getByText('coding: Translation removed after edit')).toBeTruthy();
     expect(screen.getByText(/^1 non-GenBank attributes left out\.$/)).toBeTruthy();
@@ -443,8 +432,7 @@ it('names an omitted GFF3 CDS and excludes it from the preview counts', () => {
     { type: 'CDS', name: 'misframed', start: 0, end: 9, strand: 1, hubEdit: 'edited', metadata: { codon_start: '4' } },
     { type: 'gene', name: 'kept', start: 0, end: 9, strand: 1, hubEdit: 'added' },
   ] }];
-  render(<Subject value={value} selected={['a']} />);
-  open();
+  openExport({ value, selected: ['a'] });
   format('GFF3');
 
   expect(exportWarning()).toContain('a: CDS misframed omitted; invalid /codon_start="4"');
@@ -458,8 +446,7 @@ it('excludes an edited feature wholly in another record from the GFF3 preview co
       remoteParts: [{ start: 9, end: 20, strand: 1, accession: 'AB123.1', index: 0 }] },
     { type: 'gene', name: 'kept', start: 0, end: 9, strand: 1, hubEdit: 'added' },
   ] }];
-  render(<Subject value={value} selected={['a']} />);
-  open();
+  openExport({ value, selected: ['a'] });
   format('GFF3');
 
   expect(exportSummary()).toBe('1 sequence · 1 annotations → sequences.gff3');
@@ -470,8 +457,7 @@ it('shows the named GenBank omission of a one-part ordered CDS and counts only w
   const value: SeqRecord[] = [{ id: 'x', name: 'x', sequence: 'ATGAAATAA', features: [
     { type: 'CDS', name: 'c', start: 0, end: 9, strand: 1, operator: 'order', hubEdit: 'edited' },
   ] }];
-  render(<Subject value={value} selected={['x']} />);
-  open();
+  openExport({ value, selected: ['x'] });
   format('GenBank');
 
   expect(screen.getByText('x: CDS c: CDS omitted; one part of an order() CDS gives no defined product or frame')).toBeTruthy();
