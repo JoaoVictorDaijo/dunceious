@@ -30,12 +30,17 @@ const records: SeqRecord[] = [
   { id: 'seq1', name: 'seq1', sequence: 'AC', features: [] },
   { id: 'seq1 (1)', name: 'seq1 (1)', sequence: 'AGC', features: [] },
 ];
+function applyAndCaptureLog(rows: Parameters<typeof applyFastaAndLog>[1], asAlignment: boolean) {
+  const logs: string[] = [];
+  const result = applyFastaAndLog(records, rows, asAlignment, message => logs.push(message));
+  return { result, logs };
+}
+
 describe('remote alignment through the existing worker pipe', () => {
   it('preserves generated IDs containing spaces without changing sequences', () => {
     const result = remapAlignment('>s2\nAGC\n>s1\nA-C', buildSubmission(records));
     if (!result.ok) throw new Error(result.reason);
-    const logs: string[] = [];
-    const applied = applyFastaAndLog(records, result.records, true, message => logs.push(message));
+    const { result: applied, logs } = applyAndCaptureLog(result.records, true);
     expect(logs).toEqual(['External alignment applied successfully (3 columns).']);
     expect(applied.kind).toBe('overlay');
     expect(applied.next.map(r => [r.id, r.sequence, r.alignedSequence])).toEqual([
@@ -78,7 +83,7 @@ describe('shared FASTA outcome logs', () => {
   ])('preserves logging for %s', (content, asAlignment, expected) => {
     const message = handleBioMessage({ type: 'PARSE_FASTA', filename: 'fixture.fa', content });
     if (message.type !== 'FASTA_SUCCESS') throw new Error('Expected FASTA');
-    const logs: string[] = []; applyFastaAndLog(records, message.alignedData, asAlignment, message => logs.push(message));
+    const { logs } = applyAndCaptureLog(message.alignedData, asAlignment);
     expect(logs).toEqual([expected]);
   });
   it('logs empty and unequal-length overlay rejection without changing records', () => {
@@ -86,13 +91,12 @@ describe('shared FASTA outcome logs', () => {
       [['', ''], 'ERROR: Aligned sequences cannot be empty.'],
       [['AC', 'AGC'], 'ERROR: Aligned sequences must have identical lengths. Found: 2, 3'],
     ] as const) {
-      const logs: string[] = [];
-      const result = applyFastaAndLog(records, records.map((record, i) => ({ ...record, sequence: sequences[i] })), true, message => logs.push(message));
-      expect(result.next).toBe(records); expect(logs).toEqual([expected]);
+      const { result, logs } = applyAndCaptureLog(records.map((record, i) => ({ ...record, sequence: sequences[i] })), true);
+      expect(result.next).toBe(records);
+      expect(logs).toEqual([expected]);
     }
   });
 });
-
 
 it('restores a terminal protein stop before overlay so its annotation and aligned FASTA survive', () => {
   const protein: SeqRecord[] = [

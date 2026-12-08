@@ -37,8 +37,12 @@ const rec = (id: string, aligned?: string, extra: Partial<SeqRecord> = {}): SeqR
 describe('resolveReference', () => {
   const records = [rec('wuhan', 'AC-T'), rec('alpha', 'ACGT'), rec('delta', 'AGGT')];
 
-  it('uses the chosen record', () => {
-    expect(resolveReference(records, 'delta')?.id).toBe('delta');
+  it.each([
+    ['uses the chosen record', records, 'delta', 'delta'],
+    ['keeps a hidden reference', [rec('wuhan', 'AC-T', { visible: false }), rec('alpha', 'ACGT')], 'wuhan', 'wuhan'],
+    ['skips unaligned records', [rec('raw'), rec('alpha', 'ACGT')], 'raw', 'alpha'],
+  ] satisfies [string, SeqRecord[], string, string][])('%s', (_case, rows, reference, expected) => {
+    expect(resolveReference(rows, reference)?.id).toBe(expected);
   });
 
   it('falls back to the first aligned record when nothing is chosen or the choice is gone', () => {
@@ -46,14 +50,6 @@ describe('resolveReference', () => {
     expect(resolveReference(records, 'removed')?.id).toBe('wuhan');
   });
 
-  it('keeps a hidden reference instead of switching to another row', () => {
-    const hidden = [rec('wuhan', 'AC-T', { visible: false }), rec('alpha', 'ACGT')];
-    expect(resolveReference(hidden, 'wuhan')?.id).toBe('wuhan');
-  });
-
-  it('skips records that are not part of the alignment', () => {
-    expect(resolveReference([rec('raw'), rec('alpha', 'ACGT')], 'raw')?.id).toBe('alpha');
-  });
 });
 
 describe('activeComparison', () => {

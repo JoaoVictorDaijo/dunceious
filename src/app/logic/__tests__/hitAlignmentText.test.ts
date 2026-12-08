@@ -22,10 +22,12 @@ import { expect, it } from 'vitest';
 import { hitColumns } from '@/src/core/search/hitColumns';
 import { formatPairAlignment, hitCountsText } from '../hitAlignmentText';
 
-it('uses the hand-written EMBOSS pair layout across the 60-column boundary', () => {
-  const columns = hitColumns({ cigar: '70=', query: 'A'.repeat(70), span: 'A'.repeat(70), mode: 'whole', alphabet: 'nucleotide' });
-  expect(formatPairAlignment({ columns, queryName: 'Query', recordName: 'record', queryStart: 1, recordStart: 101, strand: 1 })).toBe(
-`Query              1 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA     60
+it.each([
+  {
+    label: 'uses the hand-written EMBOSS pair layout across the 60-column boundary',
+    hit: { cigar: '70=', query: 'A'.repeat(70), span: 'A'.repeat(70), mode: 'whole', alphabet: 'nucleotide' },
+    layout: { queryName: 'Query', recordName: 'record', queryStart: 1, recordStart: 101, strand: 1 },
+    expected: `Query              1 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA     60
                      ||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 record           101 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA    160
 
@@ -33,17 +35,22 @@ Query             61 AAAAAAAAAA     70
                      ||||||||||
 record           161 AAAAAAAAAA    170
 
-`);
-});
-it('counts down reverse record coordinates and keeps gaps out of coordinate counts', () => {
-  const columns = hitColumns({ cigar: '1=1I1D1X', query: 'ACT', span: 'AGC', mode: 'whole', alphabet: 'nucleotide' });
-  expect(formatPairAlignment({ columns, queryName: 'Q', recordName: 'r', queryStart: 1, recordStart: 8, strand: -1 })).toBe(
-`Q                       1 AC-T      3
+`,
+  },
+  {
+    label: 'counts down reverse record coordinates and keeps gaps out of coordinate counts',
+    hit: { cigar: '1=1I1D1X', query: 'ACT', span: 'AGC', mode: 'whole', alphabet: 'nucleotide' },
+    layout: { queryName: 'Q', recordName: 'r', queryStart: 1, recordStart: 8, strand: -1 },
+    expected: `Q                       1 AC-T      3
                           |  .
 r (reverse strand)      8 A-GC      6
 
-`);
+`,
+  },
+] as const)('$label', ({ hit, layout, expected }) => {
+  expect(formatPairAlignment({ columns: hitColumns(hit), ...layout })).toBe(expected);
 });
+
 it('uses column counts and plural rules', () => {
   expect(hitCountsText({ identical: 61, mismatch: 2, insertion: 1, deletion: 1, ambiguity: 0, similar: 0 }, 'whole'))
     .toBe('61 identical, 2 mismatches, 1 insertion, 1 deletion');
