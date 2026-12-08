@@ -77,7 +77,7 @@ describe('parseQualifiers', () => {
     expect(Object.keys(qualifiers)).toHaveLength(0);
   });
 
-  it('ignores continuation lines that are not qualifier starts', () => {
+  it('keeps continuation text in an open quoted qualifier', () => {
     // A continuation of a previous value that happens to not start with /
     const lines = [
       `${INDENT}/note="this is a long`,
@@ -94,7 +94,7 @@ describe('parseQualifiers – malformed / skip branches', () => {
     ['orphan text', '/gene="AXL2"'],
     ['/', '/gene="AXL2"'],
     ['/', 'loose continuation', '/gene="AXL2"'],
-  ])('stops at a malformed qualifier and resumes at the next key: %s', (...values) => {
+  ])('stops at a malformed qualifier and leaves the next feature as the boundary: %s', (...values) => {
     const lines = [...values.map(value => INDENT + value), '     gene            1..4'];
     const findings: string[] = [];
     const { qualifiers, lastIdx } = parseQualifiers(lines, 0, (_tier, code) => findings.push(code));
