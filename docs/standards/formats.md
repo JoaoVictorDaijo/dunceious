@@ -308,7 +308,13 @@ GFF3 1.26 defines only the true flag, JBrowse 2 counts only `true`, and CLC Geno
 any other value; Dunceious follows the majority.
 
 Every refusal above rejects the entire attachment before any annotations or source details are
-applied.
+applied. A second `##sequence-region` for a landmark with a different range is a parse error
+(GFF3 1.26 allows one per landmark). Export writes `Is_circular=true` only on the landmark row it
+generates from the record's topology, never copied from a feature's qualifiers.
+
+**Accepted risk.** A minus-strand row covering exactly one turn, ordered by `part=` ranks, exports
+as two rows; a finite `start_range`/`end_range` limit on it is then lost, with a range-loss
+warning in the export report.
 
 GFF3 1.26 allows coordinates beyond a `##sequence-region` range only when the landmark carries
 `Is_circular`. Reading extended rows on an undeclared landmark follows NCBI's

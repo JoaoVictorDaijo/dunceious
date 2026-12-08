@@ -118,8 +118,10 @@ function addQualifiers(
   report: ExportReport,
 ): void {
   for (const key of Object.keys(metadata)) {
-    if (key.startsWith('_') || ['ID', 'Name', 'phase', 'score', 'source', 'insdc_type'].includes(key)) continue;
-    const outputKey = NUCLEOTIDE_QUALIFIERS.has(key) || PROTEIN_QUALIFIERS.has(key) || ['Dbxref', 'Note', 'Alias', 'Ontology_term', 'Parent', 'Target', 'Gap', 'Derives_from', 'Is_circular'].includes(key) ? key : key.toLowerCase();
+    // Only the landmark row written from the record's topology declares Is_circular; a copied flag
+    // on an edited feature would be read back as a conflicting declaration (FMT-9).
+    if (key.startsWith('_') || ['ID', 'Name', 'phase', 'score', 'source', 'insdc_type', 'Is_circular'].includes(key)) continue;
+    const outputKey = NUCLEOTIDE_QUALIFIERS.has(key) || PROTEIN_QUALIFIERS.has(key) || ['Dbxref', 'Note', 'Alias', 'Ontology_term', 'Parent', 'Target', 'Gap', 'Derives_from'].includes(key) ? key : key.toLowerCase();
     if (outputKey === 'part') continue;
     const previous = attrs[outputKey];
     const values = previous === undefined ? [] : Array.isArray(previous) ? previous : [previous];
@@ -366,15 +368,25 @@ function takeListAttribute(feature: BioFeature, key: string): string | undefined
   return raw;
 }
 
+/** GFF3 1.26 allows one ##sequence-region per landmark. */
+function readSequenceRegion(line: string, lineNumber: number, regions: Map<string, { start: number; end: number }>): boolean {
+  const directive = /^##sequence-region\s+(\S+)\s+([0-9]+)\s+([0-9]+)$/.exec(line.trim());
+  if (!directive) return false;
+  const seqid = decode(directive[1]);
+  const region = { start: Number(directive[2]), end: Number(directive[3]) };
+  const previous = regions.get(seqid);
+  if (previous && (previous.start !== region.start || previous.end !== region.end)) {
+    throw new Error(`GFF3 line ${lineNumber}: a second ##sequence-region for ${seqid} gives ${region.start}..${region.end}, but an earlier one gives ${previous.start}..${previous.end}.`);
+  }
+  regions.set(seqid, region);
+  return true;
+}
+
 function readRows(content: string, regions: Map<string, { start: number; end: number }>): AnnotationRow[] {
   const rows: AnnotationRow[] = [];
   for (const [index, line] of content.split(/\r?\n/).entries()) {
     if (line.startsWith('##FASTA')) break;
-    const directive = /^##sequence-region\s+(\S+)\s+([0-9]+)\s+([0-9]+)$/.exec(line);
-    if (directive) {
-      regions.set(decode(directive[1]), { start: Number(directive[2]), end: Number(directive[3]) });
-      continue;
-    }
+    if (readSequenceRegion(line, index + 1, regions)) continue;
     if (!line.trim() || line.startsWith('#')) continue;
     const cols = line.split('\t');
     const rowNumber = index + 1;

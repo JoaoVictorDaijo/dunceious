@@ -238,3 +238,21 @@ it('writes a row covering exactly one turn back as one extended row with its ran
   expect(row[0]).toMatch(/\tgene\t2\t13\t/);
   expect(row[0]).toContain('end_range=13,.');
 });
+
+it('writes Is_circular only on the landmark row, so an edited declaring feature re-imports', () => {
+  const loaded = attach(record(true), ['x\t.\tchromosome\t1\t12\t.\t.\t.\tID=c;Is_circular=true']).next;
+  const edited = [{ ...loaded[0], features: loaded[0].features.map(feature => ({ ...feature, end: 8, segments: [{ start: 0, end: 8 }] })) }];
+  const text = exportToGff3(edited).text;
+  expect(text.split('\n').filter(line => line.includes('Is_circular=true'))).toEqual([expect.stringMatching(/\tregion\t1\t12\t/)]);
+  const response = handleBioMessage({ type: 'PARSE_ANNOTATIONS', filename: 'x.gff3', content: text });
+  if (response.type !== 'ANNOTATIONS_SUCCESS') throw new Error(JSON.stringify(response));
+  expect(applyAnnotationsReply([record(true)], response).refusal).toBeUndefined();
+});
+
+it('reads ##sequence-region with trailing space and refuses a second, different one', () => {
+  expect(attach(record(true), ['##sequence-region x 2 12 ', 'x\t.\tCDS\t10\t15\t.\t+\t0\tID=c']).refusal)
+    .toBe('GFF3 landmark x has ##sequence-region 2..12, but sequence x has 12 bases, so rows ending past base 12 cannot be read as origin crossings: c.');
+  expect(parse(['##sequence-region x 2 12', '##sequence-region x 1 12', 'x\t.\tCDS\t10\t15\t.\t+\t0\tID=c'])).toMatchObject({
+    type: 'ERROR', error: 'GFF3 line 3: a second ##sequence-region for x gives 1..12, but an earlier one gives 2..12.',
+  });
+});
