@@ -42,6 +42,10 @@ function Subject({ initial = [record] }: { initial?: SeqRecord[] }) {
     <HubList records={records} items={state.tab === 'sequences' ? buildSequenceSections(records, state.filters, { grouped: false }, 'load') : buildFeatureGroups(records, state.filters, false)} kind={state.tab} state={state} height={500} onSetRecordLabel={manager.setRecordLabel} />
   </>;
 }
+function openNameEditor() {
+  fireEvent.click(within(currentHeader()).getByRole('button', { name: 'Rename workspace' }));
+}
+
 describe('display names', () => {
   it('shows the name first in the index and the accession first in the header', () => {
     render(<Subject />);
@@ -53,7 +57,7 @@ describe('display names', () => {
   });
   it('renames without changing identity and Find sequence matches the new name', () => {
     render(<Subject />);
-    fireEvent.click(within(currentHeader()).getByRole('button', { name: 'Rename workspace' }));
+    openNameEditor();
     fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Camel reference' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
     expect(within(screen.getByRole('button', { name: 'Jump to sequence workspace' })).getByText('Camel reference')).toBeTruthy();
@@ -73,15 +77,14 @@ it('keeps display names and accessions on Features rows and missing-sequence lin
   render(<Subject initial={initial} />); fireEvent.click(screen.getByRole('button', { name: 'Features view' }));
   fireEvent.click(screen.getByRole('button', { name: 'spike · in 2 of 3' }));
   const pinned = within(currentHeader());
-  const missing = pinned.getByRole('button', { name: 'Isolate c ACC_c' });
-  expect(within(missing).getByText('ACC_c')).toBeTruthy();
+  expect(within(pinned.getByRole('button', { name: 'Isolate c ACC_c' })).getByText('ACC_c')).toBeTruthy();
   expect(document.querySelector('[data-row-key="a:1"]')?.textContent).toContain('Isolate a');
   expect(document.querySelector('[data-row-key="a:1"]')?.textContent).toContain('ACC_a');
 });
 
 it('keeps a name draft when scrolling away unmounts its virtual entry', () => {
   render(<Subject initial={[record, ...Array.from({ length: 20 }, (_, i) => ({ ...record, id: `extra${i}`, label: undefined }))]} />);
-  fireEvent.click(within(currentHeader()).getByRole('button', { name: 'Rename workspace' }));
+  openNameEditor();
   fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'New draft' } });
   const viewport = screen.getByLabelText('Display name').closest<HTMLElement>('[data-hub-scroll-region]');
   if (!viewport) throw new Error('Missing virtual viewport');

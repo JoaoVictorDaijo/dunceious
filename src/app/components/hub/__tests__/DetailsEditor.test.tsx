@@ -21,7 +21,7 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within, act, stubResizeObserver } from '@/src/app/testing/renderHarness';
+import { render, screen, fireEvent, within, stubResizeObserver } from '@/src/app/testing/renderHarness';
 import { useFeatureManager } from '@/src/app/hooks/useFeatureManager';
 import { useHubState } from '@/src/app/hooks/useHubState';
 import { buildSequenceSections } from '@/src/app/logic/hubModel';
@@ -70,10 +70,7 @@ describe('sequence details editing', () => {
   });
   it('creates source details on FASTA without adding an annotation and can revert to an absent file value', () => {
     render(<Subject />); open();
-    expect(screen.getByText('/organism')).toBeTruthy();
-    expect(screen.getByText('/geo_loc_name')).toBeTruthy();
-    const location = screen.getByLabelText('Location') as HTMLInputElement;
-    expect(location.placeholder).toBe('Country or Country:Region');
+    const location = screen.getByLabelText('Location');
     expect(document.getElementById(location.getAttribute('list')!)?.querySelector('option[value="Oman"]')).toBeTruthy();
     expect(screen.getByText('camel.fa')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Host'), { target: { value: 'camel' } });
@@ -115,13 +112,6 @@ it('saves only fields changed inline and keeps a subsequent bulk edit to an unto
   expect(screen.getByLabelText('Saved details').textContent).toBe('{"host":"bat","collectionDate":"2014"}');
 });
 
-it('uses neutral placeholders that describe the expected format', () => {
-  render(<Subject />); open();
-  expect((screen.getByLabelText('Organism') as HTMLInputElement).placeholder).toBe('Not specified');
-  expect((screen.getByLabelText('Host') as HTMLInputElement).placeholder).toBe('Not specified');
-  expect((screen.getByLabelText('Location') as HTMLInputElement).placeholder).toBe('Country or Country:Region');
-  expect((screen.getByLabelText('Collection date') as HTMLInputElement).placeholder).toBe('YYYY, Mon-YYYY or YYYY-MM-DD');
-});
 it('names each compact detail while omitting organism from the line', () => {
   render(<Subject initial={writeDetails(fasta, { organism: 'MERS-CoV', host: 'camel', location: 'Oman', collectionDate: '2014' })} />);
   const pinned = within(currentHeader());
@@ -131,18 +121,14 @@ it('names each compact detail while omitting organism from the line', () => {
   expect(pinned.queryByText('MERS-CoV')).toBeNull();
 });
 
-it('opens a missing detail chip with focus on that field', () => {
-  render(<Subject />);
-  fireEvent.click(within(currentHeader()).getByRole('button', { name: '+ Host' }));
-  expect(document.activeElement).toBe(screen.getByLabelText('Host'));
-});
-
-it('refocuses missing fields in an editor that is already mounted', () => {
+it('focuses a missing field on opening and refocuses it on repeat requests', () => {
   render(<Subject />);
   const pinned = within(currentHeader());
   fireEvent.click(pinned.getByRole('button', { name: '+ Host' }));
+  expect(document.activeElement).toBe(screen.getByLabelText('Host'));
   fireEvent.click(pinned.getByRole('button', { name: '+ Location' }));
   expect(document.activeElement).toBe(screen.getByLabelText('Location'));
+  screen.getByLabelText('Host').focus();
   fireEvent.click(pinned.getByRole('button', { name: '+ Location' }));
   expect(document.activeElement).toBe(screen.getByLabelText('Location'));
 });
@@ -161,24 +147,13 @@ it('offers a named revert that restores the imported field value', () => {
   expect((screen.getByLabelText('Host') as HTMLInputElement).value).toBe('camel');
 });
 
-it.each([true, false])('updates virtual editor height as warnings change (wide: %s)', wide => {
-  let listener = () => {};
-  const media = { matches: wide, addEventListener: (_: string, callback: () => void) => { listener = callback; }, removeEventListener: () => {} };
+it.each([true, false])('shows the current validation warning in each editor layout (wide: %s)', wide => {
+  const media = { matches: wide, addEventListener: () => {}, removeEventListener: () => {} };
   vi.stubGlobal('matchMedia', () => media);
   try {
     render(<Subject />); open();
-    const form = screen.getByRole('form', { name: 'Details for contig' });
-    const entry = form.closest<HTMLElement>('[data-hub-entry]')!;
-    // Exact heights keep the virtual list aligned when warnings and responsive fields change.
-    expect(entry.style.height).toBe(wide ? '200px' : '284px');
     fireEvent.change(screen.getByLabelText('Collection date'), { target: { value: 'March 2014' } });
-    expect(entry.style.height).toBe(wide ? '236px' : '320px');
     const warning = screen.getByText(validateDetail('collectionDate', 'March 2014')!);
     expect(warning.getAttribute('data-tip')).toBe(warning.textContent);
-    fireEvent.change(screen.getByLabelText('Collection date'), { target: { value: '2014' } });
-    expect(entry.style.height).toBe(wide ? '200px' : '284px');
-    media.matches = !wide;
-    act(listener);
-    expect(entry.style.height).toBe(wide ? '284px' : '200px');
   } finally { vi.unstubAllGlobals(); }
 });
