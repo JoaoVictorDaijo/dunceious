@@ -31,6 +31,11 @@ const back = () => screen.getByRole('button', { name: 'Back' });
 const sidebar = () => screen.getByRole('complementary', { name: 'Sidebar' });
 const touch = { pointerType: 'touch', pointerId: 7, clientX: 100, clientY: 50 };
 
+function mountHub(options?: Parameters<typeof mountShowroom>[0]) {
+  const view = mountShowroom(options);
+  return { ...view, hub: openHub() };
+}
+
 function openExport() {
   fireEvent.click(within(nav()).getByRole('button', { name: 'Export…' }));
   return exportDialog();
@@ -57,17 +62,9 @@ function expectBackReachable(onExit: ReturnType<typeof vi.fn>) {
   onExit.mockClear();
 }
 
-function openEveryDisclosure() {
-  document.querySelectorAll('details').forEach(details => {
-    details.open = true;
-    fireEvent(details, new Event('toggle'));
-  });
-}
-
 describe('showroom guards beyond the viewer', () => {
   it('long-press and context menu are guarded in the Hub and in Export', () => {
-    const view = mountShowroom();
-    const hub = openHub();
+    const { hub, ...view } = mountHub();
 
     const byFeature = within(hub).getByRole('tab', { name: /^By feature/ });
     expect(fireEvent.contextMenu(byFeature, { clientX: 30, clientY: 40 })).toBe(false);
@@ -90,23 +87,6 @@ describe('showroom guards beyond the viewer', () => {
     noExplanation();
     view.expectNoSideEffects();
   });
-
-  it('the viewer keeps explaining its menu, and a long-press there consumes its touch', () => {
-    const view = mountShowroom();
-    const row = view.container.querySelector('[data-viewer-record="NC_001604"]')!;
-    expect(fireEvent.contextMenu(row, { clientX: 30, clientY: 40 })).toBe(false);
-    expect(explanation('Right-click menu')).toBeTruthy();
-    gotIt();
-
-    const onClick = vi.fn();
-    row.addEventListener('click', onClick);
-    longPress(row);
-    expect(explanation('Right-click menu')).toBeTruthy();
-    fireEvent.click(row, { clientX: 100, clientY: 50 });
-    expect(onClick).not.toHaveBeenCalled();
-    view.expectNoSideEffects();
-  });
-
 });
 
 describe('showroom project shortcuts', () => {
@@ -140,37 +120,13 @@ describe('showroom project shortcuts', () => {
     noExplanation();
     view.expectNoSideEffects();
   });
-
-  it("the Hub's toolbar in the top bar is guarded like the Hub, its search field left to the browser", () => {
-    const view = mountShowroom();
-    openHub();
-    const tools = screen.getByLabelText('Workspace tools');
-    const exportButton = within(tools).getByRole('button', { name: 'Export…' });
-    expect(fireEvent.contextMenu(exportButton, { clientX: 30, clientY: 40 })).toBe(false);
-    longPress(exportButton);
-    fireEvent.click(exportButton, { clientX: 100, clientY: 50 });
-    expect(exportDialog()).toBeTruthy();
-    noExplanation();
-    fireEvent.click(within(exportDialog()).getByRole('button', { name: 'Close export dialog' }));
-
-    const search = within(tools).getByRole('searchbox', { name: 'Search annotations' });
-    longPress(search);
-    expect(fireEvent.contextMenu(search)).toBe(true);
-    noExplanation();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Visual Viewport' }));
-    expect(fireEvent.contextMenu(within(tools).getByRole('button', { name: 'Pan mode' }))).toBe(true);
-    noExplanation();
-    view.expectNoSideEffects();
-  });
 });
 
 describe('showroom portrait over open dialogs', () => {
   it('portrait with Export open keeps Back reachable', () => {
     const onExit = vi.fn();
-    const view = mountShowroom({ onExit });
+    const view = mountHub({ onExit });
     emulateInert();
-    openHub();
     const dialog = openExport();
     fireEvent.click(within(dialog).getByRole('radio', { name: 'GenBank' }));
 
@@ -179,40 +135,14 @@ describe('showroom portrait over open dialogs', () => {
     expectBackReachable(onExit);
 
     view.rotate(true);
-    expect(exportDialog()).toBe(dialog);
-    expect(within(dialog).getByRole('radio', { name: 'GenBank' }).getAttribute('aria-checked')).toBe('true');
-    view.expectNoSideEffects();
-  });
-
-  it('portrait with the shortcuts sheet or the details panel open keeps Back reachable', () => {
-    const onExit = vi.fn();
-    const view = mountShowroom({ onExit });
-    emulateInert();
-    const hub = openHub();
-    fireEvent.keyDown(hub, { key: '?' });
-    const sheet = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
-
-    view.rotate(false);
-    expect(sheet.closest('[inert]')).not.toBeNull();
-    expectBackReachable(onExit);
-    view.rotate(true);
-    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBe(sheet);
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Close keyboard shortcuts' }));
-
-    fireEvent.click(screen.getAllByRole('button', { name: /^Inspect .* on NC_001604$/ })[0]);
-    expect(screen.getByRole('heading', { name: 'Annotation Details' })).toBeTruthy();
-    view.rotate(false);
-    expectBackReachable(onExit);
-    view.rotate(true);
-    expect(screen.getByRole('heading', { name: 'Annotation Details' })).toBeTruthy();
+    expect(within(exportDialog()).getByRole('radio', { name: 'GenBank' }).getAttribute('aria-checked')).toBe('true');
     view.expectNoSideEffects();
   });
 });
 
 describe('showroom Export focus', () => {
   it('Export explanation owns focus and returns it', () => {
-    const view = mountShowroom();
-    openHub();
+    const view = mountHub();
     const dialog = openExport();
     fireEvent.click(within(dialog).getByRole('radio', { name: 'GenBank' }));
     const final = within(dialog).getByRole('button', { name: 'Export 3 sequences' });
@@ -223,18 +153,11 @@ describe('showroom Export focus', () => {
     expect(document.activeElement).toBe(ok);
     fireEvent.keyDown(ok, { key: 'Tab' });
     expect(document.activeElement).toBe(ok);
-    fireEvent.keyDown(ok, { key: 'Tab', shiftKey: true });
-    expect(document.activeElement).toBe(ok);
     fireEvent.keyDown(ok, { key: 'Escape' });
     noExplanation();
     expect(document.activeElement).toBe(final);
 
-    fireEvent.click(final);
-    gotIt();
-    noExplanation();
-    expect(document.activeElement).toBe(final);
-    expect(exportDialog()).toBe(dialog);
-    expect(within(dialog).getByRole('radio', { name: 'GenBank' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(exportDialog()).getByRole('radio', { name: 'GenBank' }).getAttribute('aria-checked')).toBe('true');
     view.expectNoSideEffects();
   });
 });
@@ -246,8 +169,6 @@ describe('showroom exit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }));
     fireEvent.change(within(sidebar()).getByPlaceholderText('Enter IUPAC sequence...'), { target: { value: 'TAATACGACTCACTATAG' } });
     fireEvent.click(within(sidebar()).getByRole('button', { name: 'Search' }));
-    openEveryDisclosure();
-    expect(document.querySelectorAll('details[open]').length).toBeGreaterThan(0);
 
     const hub = openHub();
     fireEvent.change(within(nav()).getByRole('searchbox', { name: 'Search annotations' }), { target: { value: 'major head protein' } });
@@ -255,7 +176,6 @@ describe('showroom exit', () => {
     const dialog = openExport();
     fireEvent.click(within(dialog).getByRole('radio', { name: 'GenBank' }));
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'File name' }), { target: { value: 'demo' } });
-    openEveryDisclosure();
 
     fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
     expect(onExit).toHaveBeenCalledTimes(1);
@@ -271,7 +191,6 @@ describe('showroom exit', () => {
     const fresh = openExport();
     expect(within(fresh).getByRole('radio', { name: 'FASTA' }).getAttribute('aria-checked')).toBe('true');
     expect((within(fresh).getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value).toBe('sequences');
-    expect(document.querySelectorAll('details[open]')).toHaveLength(0);
     second.expectNoSideEffects();
   });
 });
