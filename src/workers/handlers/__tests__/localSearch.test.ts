@@ -75,6 +75,26 @@ it('reports an engine failure without publishing a stream result', async () => {
   expect(messages.some(m => m.type === 'stream-done')).toBe(false);
 });
 
+it('distinguishes a request that overlaps an active stream', async () => {
+  const { handle, init, messages } = setup(undefined, async () => {});
+  await init();
+  const active = handle({ ...request, jobs: [request.jobs[0]] });
+  await handle({ ...request, requestId: 2, phase: 'score', jobs: [request.jobs[0]] });
+  await active;
+  expect(messages.filter(message => 'requestId' in message && message.requestId === 2)).toEqual([
+    { type: 'error', requestId: 2, error: 'Local worker already has an active stream' },
+  ]);
+  expect(messages.at(-1)).toMatchObject({ type: 'stream-done', requestId: 1, phase: 'align' });
+});
+
+it('rejects an align job without a scoring-pass bound', async () => {
+  const { handle, init, messages } = setup();
+  await init();
+  await handle({ ...request, jobs: [{ ...request.jobs[0], upperBoundScore2: undefined }] });
+  expect(messages).toEqual([{ type: 'ready' },
+    { type: 'error', requestId: 1, error: 'Local alignment is missing its scoring pass bound' }]);
+});
+
 it('forwards each stream engine heap high-water mark in bytes', async () => {
   let peak = 0;
   const { handle, init, messages } = setup(async () => ({
@@ -227,6 +247,11 @@ it('compiles a supplied score module, uses it for scoring and fails init on corr
   }
   expect(kernels).toEqual(['scalar', 'ssw-simd']);
   expect(outcomes[1]).toEqual(outcomes[0]);
+  // ACGTTGCA aligned to ACGTAGCA gives 7 × 5 − 4 = 31. Neither seven-base
+  // query window occurs verbatim, so shorter ungapped hits score at most 30.
+  // An eight-base ungapped hit has at least one mismatch, and any gapped hit
+  // scores at most 8 × 5 − 10 = 30. The optimal doubled score is 62.
+  expect(outcomes[0]).toMatchObject([{ firstScore2: 62 }]);
   const { init, messages } = setup();
   await init(wasm, new ArrayBuffer(2));
   expect(messages).toMatchObject([{ type: 'init-error' }]);
