@@ -410,8 +410,9 @@ Rules the checker enforces (C10), from `(tree, frame)` alone:
 Three rules are contracts on the builders, not tree states, because the tree carries no
 provenance:
 
-- only the GFF3 builder, GFF3 attachment, the project loader and the format 2 migration set
-  `ambiguity`, `gffUnstranded` and `gffPhases`;
+- only the GFF3 builder, GFF3 attachment, the project loader and the format 2 migration create
+  `ambiguity`, `gffUnstranded` and `gffPhases`; selection clipping may move or drop an existing
+  `ambiguity` (as `projectGffRange` does today, `intervals.ts:109-117`);
 - every operation that changes a local leaf's bounds, any strand, the evaluation order or
   `/codon_start` drops `gffPhases`, since each phase depends on every part before it (FMT-11). The
   editor does this today on any bounds, strand or `codon_start` change (`featureManager.ts:76-81`);
@@ -509,9 +510,11 @@ Per format:
   carry (FMT-11's named range loss, `gff3.ts:175-180`) is named in the report and left out of the
   comparison. GFF3 export checks this per feature at run time with the same omit-and-name rule.
   Source features are outside this rule: export folds them into the record-wide region row and
-  import reads that row as record details (`gff3.ts:298`, `:318-330`, `:500`), as today. A source
-  feature that row cannot carry (more than one span, or not the whole record) is named in the
-  export report; a corpus case exports two source spans through attachment.
+  import reads that row as record details (`gff3.ts:298`, `:318-330`, `:500`), as today. Each
+  source feature whose location the row cannot carry (more than one span, or not the whole
+  record), and each source boundary range the row does not write (the row keeps one range per
+  end, `gff3.ts:318-330`), is named in the export report. Corpus cases export two source spans,
+  and two full-length sources with different ranges, through attachment.
 - **Project file:** loading what was saved gives the same trees; checked by tests over the corpus,
   since the project writes the tree itself.
 
@@ -573,14 +576,26 @@ From step 6, the GFF3 worker returns frame-free candidates (row groups in FMT-11
 attributes) and trees are built only at attachment, against the matched record's frame. Until
 then the worker keeps returning today's `parseGFF3` features (`workers/handlers/bio.ts:80`).
 
-**Matching rows to leaves.** The builder matches each file row to one leaf before it compares
-anything. With a usable `insdc_location`, it projects the attribute tree through `gff3Rows` and
-matches the file's rows to that projection one to one, in FMT-11 order, by coordinates and
-strand; a zero-length row matches a site, so a site beside a one-base span stays a site. Ranges,
-unstranded column 7 and phases then transfer from each row to its leaf. Without the attribute,
+**Matching rows to leaves.** The builder matches file rows to leaves before it compares
+anything, in the file's row order, before FMT-11's fallback sorting (ties keep file order). With
+a usable `insdc_location`, it lists the attribute tree's local leaves in evaluation order, without
+the seam merge, and matches them to the rows by coordinates and strand: a row matches one leaf,
+or an extended row matches the two leaves that meet at the origin; a zero-length row matches a
+site, so a site beside a one-base span stays a site. Ranges and phases then go to the leaves that
+own them, and only then is the merged `gff3Rows` projection compared with the file. So
+`join(115..120,1..5)` with phases `0,1` stays two rows, and a linear `join(10..12,1..3)` written
+as two descending rows is not undone by the ascending fallback sort (`gff3ImportOrder.ts:102`).
+`gffUnstranded` is set for the feature when
+its rows' column 7 is `.` or `?`. A group that mixes `.` or `?` rows with `-` rows, which today's
+import accepts and stores as `_gffStrand` beside a minus part (`gff3ImportOrder.ts:103-120`,
+`gff3.ts:546-571`), reads its rows' strands and drops the unstranded flag, with a notice naming
+the feature. Without the attribute,
 an extended row becomes a `join` of its two pieces even when it is the feature's only row, and a
-legacy one-row `insdc_operator=order` keeps `order`. Corpus cases pin a site beside a one-base
-span, a minus-strand extended row and a one-row legacy `order`.
+legacy one-row `insdc_operator=order` keeps `order`. A CDS without `/codon_start` takes it from
+its first row's phase, a legacy `insdc_site=true` row included, as today (`gff3.ts:605-608`);
+a site keeps no entry in `gffPhases`. Corpus cases pin a site beside a one-base span, a
+minus-strand extended row, a one-row legacy `order`, the two seam cases above and a CDS whose
+first row is a site with phase `1`.
 
 **One private attribute replaces six.** Export writes `insdc_location=<printInsdc text>` on
 every row of a feature, percent-encoded with GFF3 1.26's column 9 rules (`,` `;` `=` `&` `%`,
@@ -634,11 +649,15 @@ as `bioResponse.ts:69` does today.
 
 - **Selection clipping** is `clipTree(tree, range, frame) → { tree, losses }`. It clips each
   local leaf, drops leaves outside the range and rebases the kept leaves and sites into the
-  fragment's coordinates. As today (`intervals.ts:154-167`), only the first and last kept
-  residue-bearing parts in evaluation order gain a marker: on their 5′ or 3′ boundary when that
-  boundary was cut, or when an earlier or later visit was dropped (LOC-4 and decision 13). The
-  result is checked against the fragment's frame. It keeps a site only when both neighbouring
-  bases are selected, drops `gffPhases` and moves each `ambiguity` as FMT-11 says. The
+  fragment's coordinates. Both of today's marker rules stay: every boundary the selection cut
+  gains its marker (`intervals.ts:108-117`), and the first and last kept residue-bearing parts in
+  evaluation order also gain one when an earlier or later visit was dropped
+  (`intervals.ts:154-167`; LOC-4 and decision 13). The result is checked against the fragment's
+  frame. It keeps a site only when both neighbouring
+  bases are selected and moves each `ambiguity` as FMT-11 says. It keeps `gffPhases` when every
+  residue-bearing part is kept whole, as today keeps them when nothing was cut
+  (`intervals.ts:189`), and drops them otherwise; a part dropped whole also drops them, since the
+  rest no longer line up (N4). The
   feature-level caller keeps today's `/codon_start` adjustment for a CDS cut at its 5′ end
   (`intervals.ts:197-201`), so the clipped protein keeps its frame; a corpus case pins it. A list
   left with one item stays a list; a tree left with no local leaf follows today's loss rules. The
@@ -705,7 +724,7 @@ fields:
 | Format 2 field | Rule |
 |---|---|
 | `segments` (bounds, per-part `strand`) | built into leaves: uniform strand means written order, inside `complement()` when `strand` is −1; per-part strands mean evaluation order, rebuilt into the written form from `writtenOrder` with today's `nestedLocation` logic moved into the domain. A zero-length part becomes a site; a part with `start > end` on a circular record becomes two spans split as `splitFeaturePart` does today, markers on the outer pieces |
-| absent `segments` | one leaf from the envelope, split the same way when `start > end` |
+| absent `segments` | one leaf from the envelope on the feature's `strand` (inside `complement()` when −1), split the same way when `start > end` |
 | `partialStart`/`partialEnd` | become `beyond` on the boundary they name |
 | `gffStartRange`/`gffEndRange` | become `ambiguity` on the boundary named by `boundary`, `limit` as written, `extendedRow` from `lostAtOriginSplit` (with text, too) |
 | `operator` | becomes `tree.operator`; inferred `join` for more than one interval, as GFF3 import does |
@@ -713,14 +732,14 @@ fields:
 | `writtenOrder` | as above; a permutation no INSDC nesting can express falls back to evaluation order and the load log names the feature and its old and new envelope |
 | `remoteParts` | inserted at `index` among the stored intervals |
 | `start`/`end` | recomputed by `envelope`; a difference is named in the load log (owner decision above) |
-| `strand` | not compared: the tree's strands come from `segments` |
+| `strand` | gives the strand of every part that has none of its own, and of the envelope leaf; format 2 requires it to be 1 or −1 (`app/logic/projectFile.ts:89`) |
 
 **Every format 2 feature:**
 
 | Format 2 field | Rule |
 |---|---|
 | `metadata._gffPhases`, `_gffPhaseState` | become `gffPhases` only when GFF3 export would reuse them today: the state matches the geometry, or neither `_gffPhaseState` nor `codon_start` exists (`gff3.ts:89-116`). They are re-indexed from stored segment order to evaluation order, reversed for a one-strand minus feature as the readers at `gff3.ts:606-607` and `serialize.ts:227-228` read them; a corpus case pins a minus-strand two-exon CDS with distinct phases through both format 2 load and GFF3 import. A stale cache is dropped, and `/codon_start` is never written from it |
-| `metadata._gffStrand` | becomes `gffUnstranded`; on a feature that also has a minus part, which the checker refuses, the project is refused and the feature named, the owner's conflict rule |
+| `metadata._gffStrand` | becomes `gffUnstranded`; on a feature that also has a minus part (reachable from today's GFF3 import of a mixed `.`/`-` group), it is dropped and the load log names the feature, as the GFF3 builder does |
 | `biological` | never persisted; deleted on load as today |
 | everything else (`type`, `name`, `color`, `hubEdit`, `translationExceptions`, `unknownQualifiers`, other `metadata`) | copied unchanged |
 
@@ -831,7 +850,9 @@ Results this design changes on purpose. Each is a corpus case and is listed in i
 | GenBank export names each dropped NCBI ambiguity limit; today it drops them without a feature-specific notice (R6-4, F1) | C11 | 5 |
 | GenBank export writes a one-part ordered CDS as `order(x)` instead of omitting it, because formatting no longer drops the operator; selection exports still omit it | the recorded condition of 2026-11-18 no longer holds | 5 |
 | GFF3 export writes `insdc_location` instead of six private attributes | one decider for the written form | 6 |
-| GFF3 export names a source feature the record-wide region row cannot carry | C11 | 6 |
+| GFF3 export names a source feature, or a source boundary range, the record-wide region row cannot carry | C11 | 6 |
+| A selection that drops a CDS part whole, without cutting one, drops the GFF3 phases; today it keeps phases that no longer line up with the parts (N4) | FMT-11: each phase depends on the parts before it | 7 |
+| A GFF3 feature whose rows mix `.` or `?` with `-` no longer reports strand `.`; it reads its rows' strands, with a notice (load-log entry for a format 2 project) | an unstranded feature cannot have a minus part | 4, 6 |
 
 ## Findings this design closes
 
