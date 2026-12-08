@@ -38,8 +38,11 @@ describe('central dogma easter egg', () => {
   });
 
   it('counts down like Android before unlocking', () => {
-    const outcomes = Array.from({ length: UNLOCK_TAPS }, (_, i) => tapOutcome(i + 1, false));
-    expect(outcomes.map(o => (o.kind === 'countdown' ? o.remaining : o.kind))).toEqual([
+    const outcomes = Array.from({ length: UNLOCK_TAPS }, (_, i) => {
+      const outcome = tapOutcome(i + 1, false);
+      return outcome.kind === 'countdown' ? outcome.remaining : outcome.kind;
+    });
+    expect(outcomes).toEqual([
       'silent', 'silent', 'silent', 3, 2, 1, 'unlock',
     ]);
     expect(tapOutcome(1, true)).toEqual({ kind: 'replay' });
