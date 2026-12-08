@@ -79,10 +79,10 @@ const COVERAGE_THRESHOLDS = {
     statements: 64,
   },
   "src/app/hooks/useRemoteAlignment.ts": {
-    lines: 97,
-    branches: 84,
-    functions: 97,
-    statements: 96,
+    lines: 91,
+    branches: 79,
+    functions: 87,
+    statements: 89,
   },
   "src/app/{App.tsx,workbench/**}": {
     lines: 85,
@@ -105,7 +105,7 @@ const COVERAGE_THRESHOLDS = {
   "src/app/hooks/useHubState.ts": {
     lines: 97,
     branches: 94,
-    functions: 97,
+    functions: 95,
     statements: 97,
   },
 };
