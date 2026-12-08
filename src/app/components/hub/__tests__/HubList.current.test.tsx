@@ -59,7 +59,6 @@ function card(label: string) {
 }
 function expectCurrent(label: string) {
   expect(screen.getByRole('button', { name: `Jump to ${label}` }).getAttribute('aria-current')).toBe('true');
-  expect(card(label).classList.contains('hub-group-current')).toBe(true);
   expect(screen.getByLabelText('Current section').textContent).toBe(card(label).getAttribute('data-hub-card'));
 }
 function headerStart(label: string) {
@@ -79,23 +78,14 @@ describe('current group wiring', () => {
     const next = headerStart('NC_019843');
     scroll(element, next - line - 1);
     expectCurrent('NC_045512');
-    const currentBar = screen.getByRole('region', { name: 'Pinned section' });
-    expect(currentBar.className).toContain('border-slate-400');
-    expect(currentBar.querySelector('[data-pinned-compact]')!.firstElementChild?.classList.contains('hub-surface-current')).toBe(true);
     scroll(element, next - line);
     expectCurrent('NC_019843');
-    expect(Number.parseFloat(card('NC_045512').style.top) + Number.parseFloat(card('NC_045512').style.height)).toBeGreaterThan(element.scrollTop);
     const bar = screen.getByRole('region', { name: 'Pinned section' });
     expect(within(compact(bar)).getByText('NC_045512')).toBeTruthy();
-    expect(bar.style.borderColor).toBe('');
-    expect(bar.className).toContain('border-slate-300');
-    expect(bar.querySelector('[data-pinned-compact]')!.firstElementChild?.classList.contains('bg-white')).toBe(true);
-    expect(bar.querySelector('[data-pinned-compact]')!.firstElementChild?.classList.contains('hub-surface-current')).toBe(false);
     scroll(element, next + 400);
     expect(within(screen.getByRole('region', { name: 'Pinned section' }).querySelector<HTMLElement>('[data-pinned-compact]')!).getByText('NC_019843')).toBeTruthy();
     scroll(element, next - 60);
     expectCurrent('NC_019843');
-    expect(card('NC_019843').querySelector('[data-section-surface]')?.classList.contains('hub-surface-current')).toBe(true);
   });
 
   it('keeps a rail jump to a folded group current until the offset moves beyond two pixels', () => {

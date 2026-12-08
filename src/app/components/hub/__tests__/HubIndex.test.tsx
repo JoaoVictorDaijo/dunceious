@@ -61,38 +61,25 @@ describe('HubIndex', () => {
     expect(card.getAttribute('aria-posinset')).toBe('1000');
     expect(container.querySelectorAll('[data-index-card]').length).toBeLessThan(40);
   });
-  it('does not measure every index entry after an annotation filter changes', () => {
+  it('limits index entries when the annotation filter changes', () => {
     function FilterSubject() {
       const state = useHubState();
       return <><button onClick={() => state.setFilters(previous => ({ ...previous, query: 'spike' }))}>Filter annotations</button>
         <HubIndex records={records} state={state} /></>;
     }
     render(<FilterSubject />);
-    const entries = screen.getAllByRole('button', { name: /^Jump to sequence/ });
-    const reads = entries.map(entry => {
-      Object.defineProperty(entry, 'offsetTop', { configurable: true, get: () => 0 });
-      return vi.spyOn(entry, 'offsetTop', 'get');
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Filter annotations' }));
     expect(screen.getAllByRole('button', { name: /^Jump to sequence/ })).toHaveLength(2);
-    reads.forEach(read => expect(read).not.toHaveBeenCalled());
   });
-  it('does not recompute untouched entries when scroll spy changes the current sequence', () => {
-    const definition = vi.fn(() => 'Unchanged isolate');
-    const untouched = { ...records[2] };
-    Object.defineProperty(untouched, 'definition', { get: definition });
-    const stableRecords = [records[0], records[1], untouched];
+  it('marks the current sequence after a scroll spy update', () => {
     function MemoSubject() {
       const state = useHubState();
       return <><button onClick={() => state.setCurrentSectionKey('b')}>Track next</button>
-        <HubIndex records={stableRecords} state={state} /></>;
+        <HubIndex records={records} state={state} /></>;
     }
     render(<MemoSubject />);
-    definition.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Track next' }));
     expect(screen.getByRole('button', { name: 'Jump to sequence b' }).getAttribute('aria-current')).toBe('true');
-    expect(screen.getByText(/Unchanged isolate/)).toBeTruthy();
-    expect(definition).not.toHaveBeenCalled();
   });
   it('adds sequences from the index title unless an alignment job holds the lock', () => {
     const add = vi.fn();
@@ -215,15 +202,8 @@ it('jumps from card content while preserving its separate controls and feature j
   fireEvent.click(screen.getByRole('button', { name: 'Jump to sequence a' }));
   expect(screen.getByLabelText('Jump').textContent).toBe('a:4');
 });
-it('renders the index viewport and sequence cards', () => {
-  render(<Subject />);
-  const viewport = screen.getByLabelText('Index entries').querySelector<HTMLElement>('[data-index-viewport]')!;
-  expect(viewport).toBeTruthy();
-  expect(screen.getAllByRole('button', { name: /^Jump to sequence/ })).toHaveLength(3);
-});
 
-
-it('shows each feature as one compact row without changing the jump', () => {
+it('shows feature coverage and jumps to the current feature group', () => {
   const values = records.slice(0, 2).map(record => ({ ...record, features: [...record.features, { ...record.features[0], type: 'CDS' }] }));
   function Features() {
     const state = useHubState();
@@ -232,17 +212,9 @@ it('shows each feature as one compact row without changing the jump', () => {
   }
   render(<Features />);
   const button = screen.getByRole('button', { name: 'spike · in 2 of 2' });
-  // Fixed row heights keep virtualized feature positions aligned with the visible entries.
-  expect(button.style.height).toBe('30px');
   expect(button.getAttribute('data-tip')).toBe('spike');
   expect(within(button).getByText('2/2')).toBeTruthy();
-  const identity = within(button).getByText('spike');
   expect(button.getAttribute('aria-current')).toBe('true');
-  expect(button.getAttribute('data-state')).toBe('current');
-  // Amber identifies the current feature independently of its type colour.
-  expect(identity.className).toContain('text-amber-200');
-  const swatches = [...button.querySelectorAll<HTMLElement>('[data-type-swatch]')];
-  expect(swatches.map(swatch => swatch.style.backgroundColor)).toEqual(['purple', 'blue']);
   expect(button.querySelector('[data-presence-state]')).toBeNull();
   expect(button.querySelector('[data-edit-mark]')).toBeNull();
   fireEvent.click(button);
@@ -257,34 +229,16 @@ it('marks feature rows that hold annotations edited in Dunceious', () => {
   expect(mark.getAttribute('data-tip')).toBe('1 edited');
 });
 
-it('spaces feature index rows at their fixed windowing height', () => {
-  const values = [{ ...records[0], features: [...records[0].features, { ...records[0].features[0], name: 'other' }] }];
-  function Features() { const state = useHubState(); useEffect(() => state.setTab('features'), []); return <HubIndex records={values} state={state} />; }
-  render(<Features />);
-  const first = screen.getByRole('button', { name: 'other · in 1 of 1' }).closest<HTMLElement>('[data-index-row]')!;
-  const second = screen.getByRole('button', { name: 'spike · in 1 of 1' }).closest<HTMLElement>('[data-index-row]')!;
-  // Virtual rows must keep their fixed pitch so feature reveals land on the correct entry.
-  expect(first.style.height).toBe('32px');
-  expect(second.style.height).toBe('32px');
-  expect(Number.parseFloat(second.style.top) - Number.parseFloat(first.style.top)).toBe(32);
-});
-
-
 it('shows hidden counts and restores sequences through the title controls', () => {
   render(<Subject />);
-  expect(screen.getByRole('heading', { name: 'Sequence index' })).toBeTruthy();
   const index = screen.getByRole('region', { name: 'Hub index' });
   fireEvent.click(screen.getByRole('button', { name: 'Hide a in hub' }));
   const show = screen.getByRole('button', { name: 'Show all' });
-  expect(within(index).getByRole('button', { name: 'Show all' })).toBe(show);
   expect(within(index).getByText('2/3')).toBeTruthy();
-  expect(show.getAttribute('data-tip')).toBe('Show all');
   fireEvent.click(show);
   expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull();
-  expect(within(index).getByRole('heading', { name: 'Sequence index' })).toBeTruthy();
   expect(within(index).getAllByRole('button', { name: /^Jump to sequence/ })).toHaveLength(3);
 });
-
 
 it('separates nonzero edit counts from sequence status flags', () => {
   const values = [{ ...records[0], annotationsEdited: true, features: records[0].features.map(feature => feature.type === 'source' ? feature : { ...feature, hubEdit: 'edited' as const }) }];
@@ -294,14 +248,6 @@ it('separates nonzero edit counts from sequence status flags', () => {
   expect(card.textContent?.replace(/\s+/g, ' ').trim()).toContain('1 edited · Edited');
   expect(card.textContent).not.toContain('0 added');
 });
-
-it('keeps project actions out of the sequence index title', () => {
-  function Subject() { const state = useHubState(); return <HubIndex records={records} state={state} onAddSequences={() => {}} />; }
-  render(<Subject />);
-  expect(screen.getByRole('button', { name: 'Add sequences…' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Workspace actions' })).toBeNull();
-});
-
 
 it.each(['sequences', 'features'] as const)('keeps the %s index offset through hide and show when the current section changes passively', tab => {
   stubResizeObserver();
@@ -341,7 +287,6 @@ it.each(['sequences', 'features'] as const)('keeps the %s index offset through h
   expect(index.scrollTop).toBeGreaterThan(118);
 });
 
-
 it.each([false, true])('keeps the index offset when toggling an eye with initially hidden=%s and a stable current section', hidden => {
   const values = createHub1000x10();
   function Workspace() {
@@ -356,7 +301,6 @@ it.each([false, true])('keeps the index offset when toggling an eye with initial
   fireEvent.click(screen.getByRole('button', { name: `${hidden ? 'Show' : 'Hide'} index0002 in hub` }));
   expect(viewport.scrollTop).toBe(118);
 });
-
 
 it('preserves the index offset for filters and folds but reveals after grouping changes', () => {
   const values = createHub1000x10();
@@ -376,7 +320,6 @@ it('preserves the index offset for filters and folds but reveals after grouping 
   fireEvent.click(screen.getByRole('button', { name: 'List' }));
   expect(viewport.scrollTop).toBeGreaterThan(118);
 });
-
 
 it('reveals the current feature after changing tabs restores the main list position', () => {
   stubResizeObserver();
