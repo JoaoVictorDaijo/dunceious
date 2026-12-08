@@ -30,6 +30,7 @@ import { handleBioMessage } from '@/src/workers/handlers/bio';
 import { runSearch } from '@/src/workers/handlers/search';
 import type { SearchWorkerRequest } from '@/src/workers/protocol';
 import { runInlineSearch } from '@/src/app/logic/runInlineSearch';
+import geneticCodeOracle from '@/src/domain/bio/__tests__/fixtures/ncbi-genetic-codes.biopython.json';
 
 // All sequences in this suite are synthetic.
 describe('RNA ingestion and export', () => {
@@ -98,9 +99,14 @@ describe('RNA ingestion and export', () => {
 
 describe('RNA codons and complements', () => {
   it.each([1, 2, 3, 4, 5, 11])('translates all 64 RNA codons under table %i', (table) => {
+    // Biopython 1.88's recorded NCBI table 1 uses _ for stops and DNA codon keys (docs/standards/translation.md).
+    const standardCode: Readonly<Record<string, string>> = geneticCodeOracle.tables[1].codons;
     for (const a of 'ACGU') for (const b of 'ACGU') for (const c of 'ACGU') {
       const codon = a + b + c;
-      expect(translateSequence(codon.toLowerCase(), table)).toBe(translateSequence(codon.replace(/U/g, 'T'), table));
+      const dna = codon.replace(/U/g, 'T');
+      const translated = translateSequence(codon.toLowerCase(), table);
+      expect(translated).toBe(translateSequence(dna, table));
+      if (table === 1) expect(translated, codon).toBe(standardCode[dna]);
     }
   });
 
