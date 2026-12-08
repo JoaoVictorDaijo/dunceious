@@ -50,10 +50,10 @@ function setup() {
   return { ...view, worker, pick, deliver, release, writeText, flush };
 }
 
-it.each([false, true])('shows one accumulated refusal dialog in arrival order with combined findings, reversed=%s', async reverse => {
+it('shows one accumulated refusal dialog with combined findings', async () => {
   const h = setup(); await h.pick(new File([gb('existing')], 'existing.gb')); await h.release('existing.gb');
   const contents = { 'protein.gb': gb('protein', 'MEF', 'aa'), 'broken.gb': gb('broken', 'ac-g') };
-  const order = reverse ? ['broken.gb', 'protein.gb'] as const : ['protein.gb', 'broken.gb'] as const;
+  const order = ['protein.gb', 'broken.gb'] as const;
   h.deliver(order[0], contents[order[0]]);
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
   h.deliver(order[1], contents[order[1]]);

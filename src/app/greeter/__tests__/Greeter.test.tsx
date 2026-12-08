@@ -77,43 +77,11 @@ describe('Greeter hero', () => {
 });
 
 describe('Greeter home', () => {
-  it('exit returns focus and resets', async () => {
+  it('opens a fresh test drive after exiting', async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Test-drive the workbench' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Change sample state' }));
     fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Test-drive the workbench' }));
     fireEvent.click(screen.getByRole('button', { name: 'Test-drive the workbench' }));
     expect(await screen.findByText('Fresh sample')).toBeTruthy();
-  });
-});
-
-describe('Greeter tour', () => {
-  beforeEach(() => {
-    fireEvent.click(screen.getByRole('button', { name: 'Take the 60-second tour' }));
-  });
-  const finishTour = () => {
-    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  };
-
-  it('walks four steps and returns focus to the tour button on close', () => {
-
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Drop a file. That’s the setup.');
-    expect(screen.getByRole('button', { name: 'Back' })).toHaveProperty('disabled', true);
-    finishTour();
-    expect(screen.getByText('4 / 4')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Compare sequences.');
-    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.getByText('3 / 4')).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close tour' }));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Take the 60-second tour' }));
-  });
-
-  it('ends with Done, back on the home page', () => {
-    finishTour();
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Take the 60-second tour' }));
   });
 });

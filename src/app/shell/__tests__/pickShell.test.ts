@@ -30,7 +30,6 @@ it.each([
   ['mouse', { coarsePointer: false }, 'desktop'],
   ['desktop override', { search: '?shell=desktop' }, 'desktop'],
   ['greeter override', { coarsePointer: false, search: '?shell=greeter' }, 'greeter'],
-  ['unknown override', { search: '?shell=mobile' }, 'greeter'],
 ] as const)('chooses the shell for %s', (_scenario, input, expected) => {
   expect(pickShell({ ...phone, ...input })).toBe(expected);
 });

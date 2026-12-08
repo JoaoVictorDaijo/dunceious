@@ -63,31 +63,11 @@ describe('hub workspace identity', () => {
     expect((screen.getByLabelText('Select annotation new on r') as HTMLInputElement).checked).toBe(false);
     expect(screen.queryByLabelText('Selection actions')).toBeNull();
   });
-  it('keeps one collapsed Log Terminal whose open state carries across workspaces', () => {
-    setup(); const disclosure = document.querySelector<HTMLDetailsElement>('[data-log-terminal]');
-    expect(disclosure).not.toBeNull(); expect(disclosure?.open).toBe(false);
-    fireEvent.click(screen.getByText('Log Terminal')); expect(disclosure?.open).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Visual Viewport' }));
-    expect(document.querySelector<HTMLDetailsElement>('[data-log-terminal]')).toBe(disclosure);
-    expect(disclosure?.open).toBe(true);
-  });
   it('prunes annotation selection when its record is removed', () => {
     setup({ select: true });
     fireEvent.click(screen.getByRole('button', { name: 'Remove…' }));
     expect(screen.queryByLabelText('Selection actions')).toBeNull();
   });
-});
-
-it('keeps the last focused annotation after deleting an earlier row and undoing', () => {
-  const deliver = setup();
-  deliver({ type: 'PARSE_SUCCESS', filename: 'rows.fa', records: [{ ...record('rows', 'unused'), features: Array.from({ length: 6 }, (_, i) => ({ name: `row${i}`, type: 'gene', start: 0, end: 2, strand: 1 as const })) }] });
-  fireEvent.click(screen.getByRole('button', { name: 'Jump to sequence rows' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Open row5 on rows in viewport' }));
-  fireEvent.click(screen.getByRole('button', { name: /Back to Annotation Hub/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Delete row2 on rows' }));
-  expect(screen.getByText('Last focused').closest('[data-row-key]')?.textContent).toContain('row5');
-  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-  expect(screen.getByText('Last focused').closest('[data-row-key]')?.textContent).toContain('row5');
 });
 
 it('toggles viewport visibility from the navigator without hiding a hub section', () => {

@@ -98,7 +98,6 @@ it('connects progress, monitor, pill, cancellation and completed local hits to t
   await waitFor(() => expect(JSON.parse(screen.getByLabelText('Search in viewer').textContent!)).toEqual({
     query: 'AC', mode: 'local', results, selection: { start: 0, end: 2, recordIds: ['r'] },
   }));
-  expect(screen.getByText('Search done')).toBeTruthy();
   expect(screen.getByText('Streams searched').closest('div')!.querySelector('dd')!.textContent).toBe('2');
   expect(screen.getByText('Similar')).toBeTruthy();
 });

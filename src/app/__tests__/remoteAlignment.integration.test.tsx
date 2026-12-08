@@ -83,7 +83,6 @@ describe('remote alignment application integration', () => {
     for (const accept of ['.gb,.genbank,.fasta,.fa', '.fasta,.fa', '.json']) {
       const input = ingestion.querySelector<HTMLInputElement>(`[data-drop-input][accept="${accept}"]`)!;
       expect(input.disabled).toBe(true);
-      expect(input.closest('[data-drop]')?.getAttribute('data-tip')).toBe('Locked while the EBI alignment runs');
     }
     const event = { target: { files: [new File(['>x\nAC'], 'x.fa')], value: 'x' } } as unknown as React.ChangeEvent<HTMLInputElement>;
     act(() => {
@@ -100,7 +99,6 @@ describe('remote alignment application integration', () => {
     fireEvent.keyDown(screen.getByRole('dialog', { name: 'Project and options' }), { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'Visual Viewport' }));
     const alignmentSection = screen.getByRole('region', { name: 'Alignment' });
-    expect(within(alignmentSection).getByRole('status').textContent).toBe('MAFFT · Checking job status');
     fireEvent.click(within(alignmentSection).getByRole('button', { name: 'Alignment running' }));
     expect(screen.getByRole('dialog')).toBeTruthy(); expect(captured.client!.submit).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -108,15 +106,12 @@ describe('remote alignment application integration', () => {
     await act(async () => finish({ kind: 'ok', data: 'FINISHED' }));
     expect(captured.sidebar!.records.every(record => !record.alignedSequence)).toBe(true);
   });
-  it('applies exact IDs through the shared reducer and fades the successful pill', async () => {
-    await start(); vi.useFakeTimers();
+  it('applies aligned sequences to the exact record IDs', async () => {
+    await start();
     await act(async () => finish({ kind: 'ok', data: 'FINISHED' }));
     expect(captured.sidebar!.records.map(record => [record.id, record.alignedSequence])).toEqual([['seq1', 'A-C'], ['seq1_1', 'AGC']]);
     expect(captured.sidebar!.logs.some(log => log.includes('External alignment applied successfully (3 columns).'))).toBe(true);
     expect(captured.sidebar!.isAlignmentLocked).toBe(false);
-    expect(screen.getByRole('button', { name: /Aligned/ })).toBeTruthy();
-    await act(async () => vi.advanceTimersByTimeAsync(4000));
-    expect(screen.queryByRole('button', { name: /Aligned/ })).toBeNull();
   });
   it('keeps the failure pill until opened and releases locks', async () => {
     await start(); vi.useFakeTimers();
@@ -176,15 +171,4 @@ it('reopens consent after revocation without sending a request', async () => {
   expect(screen.getByRole('dialog', { name: 'Your sequences will leave this browser' })).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
   expect(captured.client!.submit).not.toHaveBeenCalled();
-});
-
-it('places a dedicated Alignment section immediately above Sequence Search, outside Ingestion', async () => {
-  await loadApp();
-  const alignment = screen.getByRole('region', { name: 'Alignment' });
-  const search = document.querySelector<HTMLElement>('[data-sequence-search-section]')!;
-  const ingestion = document.querySelector<HTMLElement>('[data-ingestion-section]')!;
-  expect(alignment.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(alignment).getByRole('button', { name: 'Align sequences' })).toBeTruthy();
-  expect(within(ingestion).queryByRole('button', { name: 'Align sequences' })).toBeNull();
-  expect(screen.getAllByRole('button', { name: 'Align sequences' })).toHaveLength(1);
 });

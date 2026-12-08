@@ -21,7 +21,7 @@
 // @vitest-environment jsdom
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor, within } from '@/src/app/testing/renderHarness';
+import { fireEvent, screen, waitFor, within } from '@/src/app/testing/renderHarness';
 import type GenomeViewer from '@/src/app/viewer/GenomeViewer';
 import { mountApp } from './appHarness';
 

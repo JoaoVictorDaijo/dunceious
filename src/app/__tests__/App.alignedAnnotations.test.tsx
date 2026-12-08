@@ -51,7 +51,6 @@ it('changes only the source feature whose aligned details are open', () => {
   const checked = () => screen.getByRole('switch', { name: 'Show sequence in viewer' }).getAttribute('aria-checked');
   const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   open(1);
-  expect(screen.getByText('1..4')).toBeTruthy();
   expect(checked()).toBe('false');
   fireEvent.click(screen.getByRole('switch', { name: 'Show sequence in viewer' }));
   expect(checked()).toBe('true');

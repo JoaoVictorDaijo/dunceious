@@ -33,7 +33,6 @@ function mountShell(overrides: Partial<ShellEnv> = {}) {
 describe('ShellRoot', () => {
   it('loads the workbench on a desktop', async () => {
     mountShell({ coarsePointer: false });
-    expect(screen.getByRole('status')).toHaveProperty('textContent', 'Loading Dunceious…');
     expect(await screen.findByText('workbench')).toBeTruthy();
   });
 

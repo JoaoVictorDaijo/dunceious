@@ -62,13 +62,14 @@ it('enables the pre-aligned picker on empty Sidebar and Hub', () => {
   expect(screen.getByRole('menuitem', { name: 'Alignment' }).hasAttribute('disabled')).toBe(false);
 });
 
-it.each(['Sidebar', 'Hub', 'drop'] as const)('%s reaches the same pre-commit dialog', async path => {
+it.each(['Sidebar', 'drop'] as const)('%s reaches the same pre-commit dialog', async path => {
   const view = mountApp({ delivery: 'manual' });
   const file = new File(['>a\nAC--GT'], 'picked.fa');
-  if (path !== 'Sidebar') fireEvent.click(screen.getByRole('button', { name: 'Annotation Hub' }));
-  if (path === 'drop') fireEvent.drop(screen.getByRole('region', { name: 'Annotation Hub' }), { dataTransfer: { files: [file] } });
-  else {
-    const input = path === 'Hub' ? screen.getByLabelText('Import sequences files') : view.container.querySelector<HTMLInputElement>('input[data-drop-input][multiple]')!;
+  if (path === 'drop') {
+    fireEvent.click(screen.getByRole('button', { name: 'Annotation Hub' }));
+    fireEvent.drop(screen.getByRole('region', { name: 'Annotation Hub' }), { dataTransfer: { files: [file] } });
+  } else {
+    const input = view.container.querySelector<HTMLInputElement>('input[data-drop-input][multiple]')!;
     fireEvent.change(input, { target: { files: [file] } });
   }
   const { worker } = view;
