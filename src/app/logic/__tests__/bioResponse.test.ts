@@ -26,6 +26,7 @@ import {
   applyAnnotations,
   applyFastaResponse,
   applyFastaAndLog,
+  applyParseResponse,
   remotePartsWarning,
 } from '../bioResponse';
 import type { SeqRecord, BioFeature, QuantitativeTrack } from '@/src/domain/bio/types';
@@ -40,18 +41,22 @@ const rec = (o: Partial<SeqRecord> & { id: string }): SeqRecord => ({
   name: o.id, sequence: '', features: [], ...o,
 });
 
+const fa = (id: string, sequence: string) => ({ id, name: id, sequence, features: [] as BioFeature[], moleculeType: 'dna' as const });
+
+function parseFasta(content: string, filename: string, asAlignment?: true) {
+  const response = handleBioMessage({ type: 'PARSE_FASTA', filename, content, ...(asAlignment ? { asAlignment } : {}) });
+  if (response.type !== 'FASTA_SUCCESS') throw new Error(`unexpected ${response.type}`);
+  return response.alignedData;
+}
+
 describe('resolveAccession', () => {
-  it('prefers a trimmed non-empty incoming accession', () => {
-    expect(resolveAccession('  ACC1 ')).toBe('ACC1');
-  });
-  it('keeps blank accessions absent', () => {
-    expect(resolveAccession('   ')).toBeUndefined();
-  });
-  it('keeps missing accessions absent', () => {
-    expect(resolveAccession(undefined)).toBeUndefined();
-  });
-  it('keeps empty accessions absent', () => {
-    expect(resolveAccession('')).toBeUndefined();
+  it.each([
+    ['prefers a trimmed non-empty incoming accession', '  ACC1 ', 'ACC1'],
+    ['keeps blank accessions absent', '   ', undefined],
+    ['keeps missing accessions absent', undefined, undefined],
+    ['keeps empty accessions absent', '', undefined],
+  ])('%s', (_case, accession, expected) => {
+    expect(resolveAccession(accession)).toBe(expected);
   });
 });
 
@@ -67,11 +72,10 @@ describe('applyParseSuccess', () => {
       { id: 'g1_1', name: 'g1_1', accession: 'ACC9', visible: true },
       { id: 'g2', name: 'g2', accession: undefined, visible: true },
     ]);
-    // prev record is preserved unchanged
     expect(next[0]).toBe(prev[0]);
   });
 
-  it('carries through moleculeType and features via the spread', () => {
+  it('preserves the incoming molecule type and features', () => {
     const f1: BioFeature = { type: 'gene', name: 'f1', start: 0, end: 5, strand: 1 };
     const incoming = [rec({
       id: 'g1',
@@ -83,7 +87,7 @@ describe('applyParseSuccess', () => {
     expect(next[0].features).toEqual([f1]);
   });
 
-  it('dedups two colliding INCOMING records against each other, pushing the freshly-minted id back into existingIds', () => {
+  it('assigns distinct IDs to colliding incoming records', () => {
     const { next, count } = applyParseSuccess([], [rec({ id: 'b' }), rec({ id: 'b' })]);
     expect(count).toBe(2);
     expect(next.map(r => r.id)).toEqual(['b', 'b_1']);
@@ -115,18 +119,13 @@ describe('applyAnnotations', () => {
     expect(unmatched.slice(0, 5)).toEqual(['id0', 'id1', 'id2', 'id3', 'id4']);
   });
 
-  it('matches by name and accession, not just id', () => {
-    const prev = [rec({ id: 'r1', name: 'displayName', accession: 'ACC1' })];
-    const byAcc = applyAnnotations(prev, { ACC1: [feat('viaAcc')] });
-    expect(byAcc.next[0].features.map(f => f.name)).toEqual(['viaAcc']);
-    expect(byAcc.unmatched).toEqual([]);
-  });
-
-  it('matches via the middle `?? annotations[r.name]` tier when keyed purely by name (id differs, no accession match)', () => {
-    const prev = [rec({ id: 'r1', name: 'displayName' })];
-    const byName = applyAnnotations(prev, { displayName: [feat('viaName')] });
-    expect(byName.next[0].features.map(f => f.name)).toEqual(['viaName']);
-    expect(byName.unmatched).toEqual([]);
+  it.each([
+    ['accession', { id: 'r1', name: 'displayName', accession: 'ACC1' }, 'ACC1', 'viaAcc'],
+    ['name', { id: 'r1', name: 'displayName' }, 'displayName', 'viaName'],
+  ] as const)('attaches annotations keyed by %s', (_case, record, key, name) => {
+    const result = applyAnnotations([rec(record)], { [key]: [feat(name)] });
+    expect(result.next[0].features.map(f => f.name)).toEqual([name]);
+    expect(result.unmatched).toEqual([]);
   });
 
   it('returns a record with no matching annotation items unchanged (same reference)', () => {
@@ -137,7 +136,7 @@ describe('applyAnnotations', () => {
   });
 
   it('creates a tracks array (from undefined) when a matching TRACK annotation arrives', () => {
-    const prev = [rec({ id: 'r1' })]; // tracks left undefined
+    const prev = [rec({ id: 'r1' })];
     expect(prev[0].tracks).toBeUndefined();
     const { next } = applyAnnotations(prev, { r1: [track('t1')] });
     expect(next[0].tracks).toEqual([track('t1')]);
@@ -145,7 +144,7 @@ describe('applyAnnotations', () => {
 });
 
 describe('applyFastaResponse', () => {
-  const fa = (id: string, sequence: string) => ({ id, name: id, sequence, features: [] as BioFeature[], moleculeType: 'dna' as const });
+  const prev = [rec({ id: 'a', sequence: 'ACGT' }), rec({ id: 'b', sequence: 'ACGT' })];
 
   it('batch-appends with dedup when asAlignment is false', () => {
     const prev = [rec({ id: 'a' })];
@@ -169,7 +168,6 @@ describe('applyFastaResponse', () => {
   });
 
   it('rejects with kind reject-mismatch when a current record is missing from the upload', () => {
-    const prev = [rec({ id: 'a', sequence: 'ACGT' }), rec({ id: 'b', sequence: 'ACGT' })];
     const res = applyFastaResponse(prev, [fa('a', 'ACGT')], true);
     expect(res.kind).toBe('reject-mismatch');
     if (res.kind === 'reject-mismatch') {
@@ -180,31 +178,28 @@ describe('applyFastaResponse', () => {
   });
 
   it('rejects with kind reject-mismatch on an extra upload id', () => {
-    const prev = [rec({ id: 'a', sequence: 'ACGT' }), rec({ id: 'b', sequence: 'ACGT' })];
     const res = applyFastaResponse(prev, [fa('a', 'ACGT'), fa('b', 'ACGT'), fa('c', 'ACGT')], true);
     expect(res.kind).toBe('reject-mismatch');
     if (res.kind === 'reject-mismatch') expect(res.extra).toEqual(['c']);
   });
 
   it('rejects with kind reject-length on non-uniform aligned lengths', () => {
-    const prev = [rec({ id: 'a', sequence: 'ACGT' }), rec({ id: 'b', sequence: 'ACGT' })];
     const res = applyFastaResponse(prev, [fa('a', 'ACGT'), fa('b', 'ACGTA')], true);
     expect(res.kind).toBe('reject-length');
     if (res.kind === 'reject-length') expect(res.lengths).toEqual([4, 5]);
   });
 
   describe('record IDs that contain spaces', () => {
-    // Batch dedup names a second "seq1" as "seq1 (1)", so a session can hold IDs with spaces.
-    const parsedAlignment = (content: string) => {
-      const res = handleBioMessage({ type: 'PARSE_FASTA', filename: 'fixture.fa', content, asAlignment: true });
-      if (res.type !== 'FASTA_SUCCESS') throw new Error(`unexpected ${res.type}`);
-      return res.alignedData;
-    };
+    const parsedAlignment = (content: string) => parseFasta(content, 'fixture.fa', true);
     const session = [rec({ id: 'seq1', sequence: 'ACGT' }), rec({ id: 'seq1 (1)', sequence: 'ACGA' })];
 
-    it('overlays a FASTA exported from the same session', () => {
-      const exported = exportToFasta(session.map((r, i) => ({ ...r, sequence: i ? 'AC-GA' : 'ACGT-' }))).text;
-      const res = applyFastaResponse(session, parsedAlignment(exported), true);
+    it.each([
+      ['an export from the same session', () => exportToFasta(session.map((r, i) => ({
+        ...r, sequence: i ? 'AC-GA' : 'ACGT-',
+      }))).text],
+      ['descriptions after the longest workspace ID', () => '>seq1 (1) from MAFFT\nAC-GA\n>seq1 reference strain\nACGT-\n'],
+    ] as const)('overlays %s', (_case, content) => {
+      const res = applyFastaResponse(session, parsedAlignment(content()), true);
       expect(res.kind).toBe('overlay');
       expect(res.next.map(r => r.alignedSequence)).toEqual(['ACGT-', 'AC-GA']);
     });
@@ -213,22 +208,14 @@ describe('applyFastaResponse', () => {
       const res = applyFastaResponse([], parsedAlignment('>seq1 reference strain\nACGT\n'), false);
       expect(res.next[0]).not.toHaveProperty('header');
     });
-
-    it('matches the longest header prefix that names a record, ignoring a trailing description', () => {
-      const res = applyFastaResponse(session, parsedAlignment('>seq1 (1) from MAFFT\nAC-GA\n>seq1 reference strain\nACGT-\n'), true);
-      expect(res.kind).toBe('overlay');
-      expect(res.next.map(r => r.alignedSequence)).toEqual(['ACGT-', 'AC-GA']);
-    });
   });
 
   it('rejects with kind reject-empty when every aligned sequence is empty (uniform length 0)', () => {
-    const prev = [rec({ id: 'a', sequence: 'ACGT' }), rec({ id: 'b', sequence: 'ACGT' })];
     const res = applyFastaResponse(prev, [fa('a', ''), fa('b', '')], true);
     expect(res.kind).toBe('reject-empty');
     expect(res.next).toBe(prev);
   });
 });
-
 
 it('deduplicates incoming IDs against all workspace IDs without changing accessions', () => {
   const prev = [rec({ id: 'seq1' }), rec({ id: 'seq1_1' })];
@@ -240,7 +227,6 @@ it('deduplicates incoming IDs against all workspace IDs without changing accessi
   expect(incoming.map(r => r.id)).toEqual(['seq1', 'seq1']);
 });
 
-
 it('matches alignment IDs while ignoring FASTA modifiers and keeping source details unchanged', () => {
   const prev = [rec({ id: 'seq1_1', sequence: 'ACGT', definition: 'original' })];
   const response = handleBioMessage({ type: 'PARSE_FASTA', filename: 'fixture.fa', content: '>seq1_1 [host=camel] external description\nA--CGT', asAlignment: true });
@@ -250,7 +236,6 @@ it('matches alignment IDs while ignoring FASTA modifiers and keeping source deta
   expect(result.kind).toBe('overlay');
   expect(result.next[0]).toMatchObject({ id: 'seq1_1', sequence: 'ACGT', alignedSequence: 'A--CGT', definition: 'original', features: [] });
 });
-
 
 describe('import provenance and annotation ownership', () => {
   const feature: BioFeature = { type: 'gene', name: 'late gene', start: 799, end: 900, strand: 1 };
@@ -325,7 +310,6 @@ describe('import provenance and annotation ownership', () => {
 });
 
 describe('applyFastaResponse residue integrity (#249)', () => {
-  const fa = (id: string, sequence: string) => ({ id, name: id, sequence, features: [] as BioFeature[], moleculeType: 'dna' as const });
   const gene: BioFeature = { type: 'gene', name: 'g', start: 0, end: 2, strand: 1 };
   const prev = [rec({ id: 'a', sequence: 'ACGT', features: [gene] }), rec({ id: 'b', sequence: 'AGT' })];
 
@@ -380,7 +364,6 @@ describe('applyFastaResponse residue integrity (#249)', () => {
   });
 });
 
-
 it('echoes the GenBank filename from the real worker handler', () => {
   const result = handleBioMessage({ type: 'PARSE_GENBANK', filename: 'camel.gb', workspaceRevision: 7, incomingCategory: 'nucleotide', content: 'LOCUS       LOCAL 4 bp DNA linear\nORIGIN\n        1 acgt\n//' });
   expect(result).toMatchObject({ type: 'PARSE_SUCCESS', filename: 'camel.gb', workspaceRevision: 7, incomingCategory: 'nucleotide' });
@@ -391,7 +374,6 @@ it('keeps imported provenance and file values intact during an alignment overlay
   const result = applyFastaResponse([record], [{ id: 'a', name: 'a', sequence: 'A--CGT', features: [], details: { host: 'human' } }], true, 'overlay.fa');
   expect(result.next[0]).toMatchObject({ importedFrom: 'original.fa', fileDetails: { host: 'camel' }, features: [], alignedSequence: 'A--CGT' });
 });
-
 
 it('preserves a matching circular record topology through interchange exports', () => {
   const circular = rec({ id: 'circle', sequence: 'A'.repeat(1000), isCircular: true });
@@ -442,7 +424,6 @@ it('treats GFF-filled historical details as file data and keeps them in every in
   expect(exportToGenBank([edited]).text).not.toContain('Atlantis');
   expect(readDetails(writeDetails(edited, { location: edited.fileDetails?.location })).location).toBe('USSR');
 });
-
 
 it('attaches standalone annotations using a final sanitized-ID match', () => {
   const feature: BioFeature = { name: 'g', type: 'gene', start: 1, end: 3, strand: 1 };
@@ -513,13 +494,8 @@ it('does not use sanitized IDs to override ambiguous name matches or refused bat
   expect(applyAnnotations(records.slice(0, 1), { 'seq(1)': [feature] }, {}, { 'seq(1)': null }).unmatched).toEqual(['seq(1)']);
 });
 
-
 describe('FASTA loaded as sequences drops "-" gap characters (#267)', () => {
-  const parsed = (content: string) => {
-    const response = handleBioMessage({ type: 'PARSE_FASTA', filename: 'gapped.fa', content });
-    if (response.type !== 'FASTA_SUCCESS') throw new Error(`unexpected ${response.type}`);
-    return response.alignedData;
-  };
+  const parsed = (content: string) => parseFasta(content, 'gapped.fa');
 
   it('keeps residues, case, U and protein letters and reports each changed record', () => {
     const nucleotide = applyFastaResponse([], parsed('>d\nac-gt\n>r\nAU--GC\n>clean\nACGT\n'), false, 'gapped.fa');
@@ -572,7 +548,6 @@ describe('FASTA loaded as sequences drops "-" gap characters (#267)', () => {
   });
 });
 
-// Owner decision 9 (Murilo, #245): one warning per file names the features with remote parts.
 describe('remotePartsWarning', () => {
   const remote = (name: string, accession: string): BioFeature => ({ type: 'CDS', name, start: 0, end: 1, strand: 1,
     remoteParts: [{ accession, start: 0, end: 3, strand: 1, index: 1 }] });
@@ -585,12 +560,9 @@ describe('remotePartsWarning', () => {
   });
 });
 
- describe('empty workspace pre-aligned import', () => {
-  const rows = (text: string) => {
-    const reply = handleBioMessage({ type: 'PARSE_FASTA', filename: 'aligned.fa', content: text, asAlignment: true });
-    if (reply.type !== 'FASTA_SUCCESS') throw new Error(reply.type);
-    return reply.alignedData;
-  };
+describe('empty workspace pre-aligned import', () => {
+  const rows = (text: string) => parseFasta(text, 'aligned.fa', true);
+
   it('loads residues, alignment, provenance and the batch map', () => {
     const result = applyFastaResponse([], rows('>a\nAC--GT\n>b\nACTTGT'), true, 'aligned.fa');
     expect(result.kind).toBe('aligned-load');
@@ -659,4 +631,65 @@ it('warns for this attachment once, excluding preexisting discrepant CDSs', () =
   const logs: string[] = [];
   logAttachedTranslationWarning(previous, next, message => logs.push(message));
   expect(logs).toEqual(['WARNING: 1 CDS have a /translation that differs from their DNA']);
+});
+
+describe('one molecule category per workspace, checked on every parsed record', () => {
+  const parsed = (content: string) => parseFasta(content, 'in.fa');
+  const dna = [rec({ id: 'kept', sequence: 'ACGT', moleculeType: 'dna' })];
+  const mixedFile = '>d1\nACGT\n>d2\nACGT\n>d3\nACGT\n>p1\nMEEPQSDPSV\n';
+
+  it.each([
+    ['a mixed file into an empty workspace', [] as SeqRecord[], mixedFile, { incoming: 'mixed', loaded: null }],
+    ['a mixed file into a nucleotide workspace', dna, mixedFile, { incoming: 'mixed', loaded: 'nucleotide' }],
+    ['a peptide file into a nucleotide workspace', dna, '>p1\nMEEPQSDPSV\n', { incoming: 'protein', loaded: 'nucleotide' }],
+  ])('refuses %s and leaves the workspace untouched', (_case, prev, content, conflict) => {
+    expect(applyFastaResponse(prev, parsed(content), false, 'in.fa')).toEqual({ next: prev, kind: 'reject-session-type', conflict });
+  });
+
+  it('accepts DNA and RNA together as one nucleotide category', () => {
+    const result = applyFastaResponse(dna, parsed('>r\nACGU\n>d\nACGT\n'), false, 'in.fa');
+    expect(result.kind).toBe('batch');
+    expect(result.next.map(r => r.moleculeType)).toEqual(['dna', 'rna', 'dna']);
+  });
+
+  it('checks GenBank records the same way', () => {
+    const protein = rec({ id: 'p', sequence: 'MEEP', moleculeType: 'protein' });
+    expect(applyParseResponse(dna, [protein], 'p.gb')).toEqual({ next: dna, kind: 'reject-session-type', conflict: { incoming: 'protein', loaded: 'nucleotide' } });
+    const added = applyParseResponse(dna, [rec({ id: 'n', sequence: 'ACGT', moleculeType: 'dna' })], 'n.gb');
+    expect(added.kind).toBe('batch');
+    expect(added.next.map(r => r.id)).toEqual(['kept', 'n']);
+  });
+
+  it('logs the refusal with the file name', () => {
+    const logs: string[] = [];
+    applyFastaAndLog([], parsed(mixedFile), false, message => logs.push(message), 'mixed.fa');
+    applyFastaAndLog(dna, parsed('>p1\nMEEPQSDPSV\n'), false, message => logs.push(message), 'p.fa');
+    expect(logs).toEqual([
+      'ERROR: mixed.fa was not loaded: it mixes nucleotide and peptide records, and a workspace holds one molecule type.',
+      'ERROR: p.fa was not loaded: its peptide records do not match the nucleotide workspace.',
+    ]);
+  });
+});
+
+describe('alignment overlay refuses a record that appears more than once', () => {
+  const prev = [rec({ id: 'a', sequence: 'ACGT' }), rec({ id: 'b', sequence: 'ACGT' })];
+
+  it.each([
+    ['differently gapped rows', [fa('a', 'AC-GT'), fa('a', 'ACGT-'), fa('b', 'ACGT-')]],
+    ['identical rows', [fa('a', 'ACGT-'), fa('a', 'ACGT-'), fa('b', 'ACGT-')]],
+  ])('for %s, leaving the workspace untouched', (_case, rows) => {
+    expect(applyFastaResponse(prev, rows, true)).toEqual({ next: prev, kind: 'reject-duplicate', ids: ['a'] });
+  });
+
+  it('compares IDs after header resolution, so "seq 1" and "seq 2" are different records', () => {
+    const spaced = [rec({ id: 'seq 1', sequence: 'ACGT' }), rec({ id: 'seq 2', sequence: 'ACGT' })];
+    const rows = [{ ...fa('seq', 'ACGT-'), header: '1' }, { ...fa('seq', 'AC-GT'), header: '2' }];
+    expect(applyFastaResponse(spaced, rows, true).kind).toBe('overlay');
+  });
+
+  it('logs the repeated IDs', () => {
+    const logs: string[] = [];
+    applyFastaAndLog(prev, [fa('a', 'ACGT'), fa('a', 'ACGT'), fa('b', 'ACGT')], true, message => logs.push(message));
+    expect(logs).toEqual(['ERROR: Each record may appear only once in an alignment; repeated: [a]']);
+  });
 });
