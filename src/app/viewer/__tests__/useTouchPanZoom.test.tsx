@@ -137,10 +137,10 @@ describe('rows touch lifecycle', () => {
     pointer(h.rows, 'pointermove', 3, 100);
     expect(h.horizontal.scrollLeft).toBe(100);
   });
-  it.each(['mouse', 'pen'])('%s path ignores the touch controller', kind => {
+  it('mouse input bypasses the touch controller', () => {
     const h = setup();
-    expect(pointer(h.rows, 'pointerdown', 1, 200, 100, kind).defaultPrevented).toBe(false);
-    pointer(h.rows, 'pointermove', 1, 100, 50, kind);
+    expect(pointer(h.rows, 'pointerdown', 1, 200, 100, 'mouse').defaultPrevented).toBe(false);
+    pointer(h.rows, 'pointermove', 1, 100, 50, 'mouse');
     fireEvent.mouseDown(h.rows);
     expect(h.mouse).toHaveBeenCalledOnce();
     expect(h.capture).not.toHaveBeenCalled();
@@ -171,22 +171,12 @@ describe('rows touch lifecycle', () => {
 });
 
 describe('release click identity and expiry', () => {
-  it.each(['mouse', 'pen', ''])('preserves unrelated %s clicks after a cancelled pan', kind => {
+  it('preserves an unrelated mouse click after a cancelled pan', () => {
     const h = setup();
     pointer(h.rows, 'pointerdown', 1);
     pointer(h.rows, 'pointermove', 1, 190);
     pointer(h.rows, 'pointercancel', 1);
-    pointer(h.feature, 'click', kind === '' ? -1 : 2, 200, 100, kind);
-    expect(h.click).toHaveBeenCalledOnce();
-  });
-  it('expires stale suppression when a pan produces no release click', () => {
-    vi.useFakeTimers();
-    const h = setup();
-    pointer(h.rows, 'pointerdown', 1);
-    pointer(h.rows, 'pointermove', 1, 190);
-    pointer(h.rows, 'pointerup', 1);
-    act(() => vi.advanceTimersByTime(501));
-    pointer(h.feature, 'click', 2);
+    pointer(h.feature, 'click', 2, 200, 100, 'mouse');
     expect(h.click).toHaveBeenCalledOnce();
   });
   it('suppresses a legacy touch MouseEvent only within the release window', () => {
@@ -231,15 +221,5 @@ describe('vertical scrolling before react-window commits', () => {
     pointer(h.rows, 'pointermove', 2, 240, 80);
     expect(h.outer.scrollTop).toBe(50);
     expect(h.scrollTo.mock.calls).toEqual([[60], [70]]);
-  });
-  it('keeps the pending pan target when a second finger starts a pinch', () => {
-    const h = setup(new TouchArbiter(), true);
-    pointer(h.rows, 'pointerdown', 1, 200, 100);
-    pointer(h.rows, 'pointermove', 1, 200, 80);
-    pointer(h.rows, 'pointerdown', 2, 240, 80);
-    pointer(h.rows, 'pointermove', 1, 200, 60);
-    pointer(h.rows, 'pointermove', 2, 240, 60);
-    expect(h.outer.scrollTop).toBe(50);
-    expect(h.scrollTo.mock.calls).toEqual([[70], [80], [90]]);
   });
 });

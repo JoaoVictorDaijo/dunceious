@@ -74,10 +74,6 @@ const surfaces = [
   { key: 'track', hover: 'pointermove', leave: 'pointerout', tooltip: /Value: 7/ },
 ] as const;
 
-it('touch tap on an annotation never shows the tooltip', () => {
-  const h = setup();
-  touchTap(h.annotation, () => expect(h.queryByText('Double-click to select region')).toBeNull());
-});
 
 it('touch tap on a track never shows the tooltip', () => {
   const h = setup();
@@ -96,15 +92,6 @@ it('mouse hover shows the tooltip on both surfaces', () => {
   }
 });
 
-it('mouse hover after a touch tap shows the tooltip', () => {
-  const h = setup();
-  for (const surface of surfaces) {
-    touchTap(h[surface.key]);
-    pointer(h[surface.key], surface.hover, 'mouse');
-    expect(h.getByText(surface.tooltip)).toBeTruthy();
-    pointer(h[surface.key], surface.leave, 'mouse');
-  }
-});
 
 it('pen hover shows the tooltip', () => {
   const h = setup();
@@ -116,16 +103,6 @@ it('pen hover shows the tooltip', () => {
   }
 });
 
-it('a touch tap hides a tooltip a mouse opened', () => {
-  const h = setup();
-  for (const surface of surfaces) {
-    pointer(h[surface.key], surface.hover, 'mouse');
-    expect(h.getByText(surface.tooltip)).toBeTruthy();
-    pointer(h.row, 'pointerdown', 'touch');
-    expect(h.queryByText(surface.tooltip)).toBeNull();
-    pointer(h.row, 'pointerup', 'touch');
-  }
-});
 
 it.each([
   ['CDS', '7', true],

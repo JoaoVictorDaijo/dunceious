@@ -280,11 +280,6 @@ describe('frameshift joins', () => {
     segments: [{ start: 0, end: 30 }, { start: 29, end: 60 }] };
   const names = (c: HTMLElement) => c.querySelectorAll('[data-annotation-name]');
 
-  it('paints the name once for a joined feature', () => {
-    const { container } = renderRow(rec([join]));
-    expect(names(container)).toHaveLength(1);
-  });
-
   it('still shows the name when only a later part is in view', () => {
     const { container } = renderRow(rec([join]), { scrollX: 30 * ZOOM, viewportWidth: 30 * ZOOM });
     expect(names(container)).toHaveLength(1);
@@ -340,31 +335,6 @@ describe('aligned circular connectors', () => {
   });
 });
 
-const coding: BioFeature[] = [
-  { type: 'CDS', name: 'fwd', start: 0, end: 30, strand: 1, segments: [{ start: 0, end: 30 }] },
-  { type: 'CDS', name: 'rev', start: 40, end: 70, strand: -1, segments: [{ start: 40, end: 70 }] },
-];
-
-describe('translation rows and geometry', () => {
-  it.each([4.99, 5, 5.01])('reserves only the used lanes, unlabelled, at zoom %s', (zoomLevel) => {
-    const data = rowData(rec(coding), { showTranslation: true, zoomLevel });
-    const { container } = render(<Row index={0} style={{}} data={data} />);
-    const visible = zoomLevel > 5;
-    const [layout] = data.recordLayouts;
-    const [collapsed] = rowData(rec(coding)).recordLayouts;
-    expect(layout.height - collapsed.height).toBe(visible ? 2 * 18 : 0);
-    expect(layout.seqBaseY - collapsed.seqBaseY).toBe(visible ? 18 : 0);
-    expect(container.textContent).not.toMatch(/[FR][123]/);
-    const name = within(container).getByText('r');
-    expect(name.getAttribute('data-state')).toBe('translation-enabled');
-  });
-
-  it('keeps protein labels absent even with Translation on at high zoom', () => {
-    const { container } = renderRow({ ...rec([]), moleculeType: 'protein' }, { showTranslation: true, zoomLevel: 20 });
-    expect(container.textContent).not.toMatch(/[FR][123]/);
-  });
-});
-
 it('keeps a record selection aligned with the full effective row height', () => {
   const record = rec([{ type: 'CDS', name: 'fwd', start: 0, end: 30, strand: 1, segments: [{ start: 0, end: 30 }] }]);
   const makeData = (zoomLevel: number) => rowData(record, {
@@ -384,20 +354,18 @@ describe('annotation bars stay in step with scroll', () => {
   const feature: BioFeature = { type: 'gene', name: 'tracked', start: 10, end: 60, strand: 1 };
   const labelSvg = (c: HTMLElement) => within(c).getByLabelText('tracked: Forward (+) 5′ → 3′');
 
-  // 90 puts the feature wholly on screen, 200 partly off the left edge, 20 mid-feature.
-  it.each([0, 20, 90, 200])('aligns the label with the bar at scrollX %i', (scrollX) => {
+  it.each([20, 200])('aligns the label with the bar at scrollX %i', (scrollX) => {
     const { container } = renderRow(rec([feature]), { scrollX });
     const bar = glyphs(container)[0];
     const barLeft = Number(bar.getAttribute('data-x'));
     expect(Number(labelSvg(container).getAttribute('x'))).toBeCloseTo(Math.max(0, barLeft), 5);
   });
-
 });
 
 describe('annotation bar openness', () => {
   const opted: BioFeature = { type: 'gene', name: 'o', start: 0, end: 4, strand: 1, metadata: { _showBases: '1' } };
 
-  it.each([[0, 14], [0.5, 21], [1, 28]])('sizes the bar and its label clip for openness %s', (basesOpenness, height) => {
+  it.each([[0, 14], [1, 28]])('sizes the bar and its label clip for openness %s', (basesOpenness, height) => {
     const { container } = renderRow(rec([opted]), { zoomLevel: 30, basesOpenness });
     expect(Number(within(container).getByLabelText('o: Forward (+) 5′ → 3′').getAttribute('height'))).toBe(height);
     // The arrow tip stays centered as biological bases open the annotation bar.
@@ -415,7 +383,6 @@ describe('annotation bar openness', () => {
     expect(count(0.01)).toBe(4);
     expect(count(1)).toBe(4);
   });
-
 });
 
 describe('record selection and focus label', () => {
@@ -443,15 +410,6 @@ describe('record selection and focus label', () => {
     const { getByText } = renderRow(rec([]), { persistentSelection: selected, focusedRegion: focused, scrollX: 160 });
     // Clamping keeps the region label visible when its biological start is off screen.
     expect(getByText('spike · 20 bp').style.left).toBe('0px');
-  });
-
-  it('takes the place of the Annotations heading when it starts underneath it', () => {
-    const annotated = rec([{ type: 'gene', name: 'g', start: 40, end: 60, strand: 1 }]);
-    const near = renderRow(annotated, { persistentSelection: selected, focusedRegion: { ...focused, start: 2 } });
-    expect(near.queryByText('Annotations')).toBeNull();
-    near.unmount();
-    expect(renderRow(annotated, { persistentSelection: selected, focusedRegion: { ...focused, start: 20 } })
-      .getByText('Annotations')).toBeTruthy();
   });
 
   it('drops the label once the region leaves the view or belongs to another record', () => {

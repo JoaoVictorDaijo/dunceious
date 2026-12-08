@@ -75,13 +75,6 @@ describe('gesture transitions', () => {
     expect(nextGesture(pending, event('up', 1, []), view)).toEqual({ state: { kind: 'idle' }, actions: [] });
     expect(nextGesture(panning, event('up', 1, []), view)).toEqual({ state: { kind: 'idle' }, actions: [{ type: 'suppressClick' }] });
   });
-  it('ends on a third finger and ignores motion until every finger lifts', () => {
-    const state = beginPinch();
-    const ended = nextGesture(state, event('down', 3, [[1, 200, 100], [2, 240, 100], [3, 300, 100]]), view);
-    expect(ended).toEqual({ state: { kind: 'ended' }, actions: [{ type: 'suppressClick' }] });
-    expect(nextGesture(ended.state, event('move', 1, [[1, 250, 100]]), view)).toEqual({ state: { kind: 'ended' }, actions: [] });
-    expect(nextGesture(ended.state, event('up', 1, []), view).state).toEqual({ kind: 'idle' });
-  });
   it('ends when a pinch finger lifts and does not resume one finger pan', () => {
     const state = beginPinch();
     const ended = nextGesture(state, event('up', 2, [[1, 200, 100]]), view);

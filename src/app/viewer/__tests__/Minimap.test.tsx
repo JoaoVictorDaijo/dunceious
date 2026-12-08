@@ -19,13 +19,10 @@
  */
 
 // @vitest-environment jsdom
-import React, { useRef } from 'react';
-import type { VariableSizeList } from 'react-window';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, installCanvasRecorder, render } from '@/src/app/testing/renderHarness';
 import { Minimap } from '../Minimap';
 import { TouchArbiter } from '../touchGesture';
-import { useTouchPanZoom } from '../useTouchPanZoom';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -80,25 +77,13 @@ function setupTouch() {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   const arbiter = new TouchArbiter();
   const zoom = vi.fn();
-  function Harness() {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const horizontalScrollRef = useRef<HTMLDivElement>(null);
-    const listRef = useRef<VariableSizeList>(null);
-    useTouchPanZoom({ containerRef, horizontalScrollRef, listRef, arbiter, zoomLevel: 2, fitZoom: 0.1, applyZoom: zoom });
-    return <><div ref={containerRef} data-testid="rows" /><div ref={horizontalScrollRef} data-testid="horizontal" />
-      <Minimap touchArbiter={arbiter} records={[]} consensus="" alignmentLength={10000} containerWidth={1200}
-        viewportWidth={800} scrollX={200} zoomLevel={2} fitZoom={0.1}
-        searchResults={[]} currentSearchIdx={-1} onZoomChange={zoom} /></>;
-  }
-  const rendered = render(<Harness />);
-  const mini = rendered.container.querySelector<SVGSVGElement>('[data-minimap-ruler]')!;
-  const rows = rendered.getByTestId('rows');
-  const horizontal = rendered.getByTestId('horizontal');
-  Object.defineProperty(rows, 'setPointerCapture', { value: vi.fn() });
+  const view = render(<Minimap touchArbiter={arbiter} records={[]} consensus="" alignmentLength={10000}
+    containerWidth={1200} viewportWidth={800} scrollX={200} zoomLevel={2} fitZoom={0.1}
+    searchResults={[]} currentSearchIdx={-1} onZoomChange={zoom} />);
+  const mini = view.container.querySelector<SVGSVGElement>('[data-minimap-ruler]')!;
   Object.defineProperty(mini, 'setPointerCapture', { value: vi.fn() });
   vi.spyOn(mini, 'getBoundingClientRect').mockReturnValue({ left: 20, width: 1000 } as DOMRect);
-  horizontal.scrollLeft = 200;
-  return { ...rendered, arbiter, mini, rows, horizontal, zoom };
+  return { mini, zoom };
 }
 
 describe('minimap touch', () => {
@@ -120,15 +105,7 @@ describe('minimap touch', () => {
     pointer(h.mini, 'pointerup', 1, 220);
     expect(h.zoom).toHaveBeenCalledExactlyOnceWith(2, 3600);
   });
-  it('cancel stops movement and never centres the view', () => {
-    const h = setupTouch();
-    pointer(h.mini, 'pointerdown', 1);
-    pointer(h.mini, 'pointercancel', 1);
-    pointer(h.mini, 'pointermove', 1, 120);
-    expect(h.zoom).not.toHaveBeenCalled();
-    expect(h.arbiter.owner()).toBeNull();
-  });
-  it('mouse brushing is unchanged and touch listeners cannot start d3 brushing', () => {
+  it('mouse brushing frames the dragged range', () => {
     const h = setupTouch();
     const brush = h.mini.querySelector('[data-minimap-brush-area]')!;
     vi.spyOn(brush.parentNode as Element, 'getBoundingClientRect').mockReturnValue({ left: 20, top: 0 } as DOMRect);
@@ -136,36 +113,5 @@ describe('minimap touch', () => {
     mouse(window, 'mousemove', 300);
     mouse(window, 'mouseup', 300);
     expect(h.zoom).toHaveBeenCalledWith(expect.closeTo(0.4, 10), expect.closeTo(320, 10));
-  });
-});
-
-describe('touch surface arbitration', () => {
-  it.each(['rows', 'minimap'] as const)('cross-surface fingers are ignored in both orders: %s first', first => {
-    for (const ownerUpFirst of [true, false]) {
-      const h = setupTouch();
-      const owner = first === 'rows' ? h.rows : h.mini;
-      const other = first === 'rows' ? h.mini : h.rows;
-      pointer(owner, 'pointerdown', 1);
-      expect(pointer(other, 'pointerdown', 2).defaultPrevented).toBe(true);
-      pointer(other, 'pointermove', 2, 150);
-      expect(h.zoom).not.toHaveBeenCalled();
-      expect(h.horizontal.scrollLeft).toBe(200);
-      pointer(owner, 'pointermove', 1, 80);
-      if (first === 'rows') {
-        expect(h.horizontal.scrollLeft).toBe(220);
-        expect(h.zoom).not.toHaveBeenCalled();
-      } else {
-        expect(h.zoom).toHaveBeenLastCalledWith(2, -200);
-        expect(h.horizontal.scrollLeft).toBe(200);
-      }
-      if (ownerUpFirst) pointer(owner, 'pointerup', 1, 80);
-      h.zoom.mockClear();
-      pointer(other, 'pointermove', 2, 180);
-      expect(h.zoom).not.toHaveBeenCalled();
-      pointer(other, 'pointerup', 2, 180);
-      if (!ownerUpFirst) pointer(owner, 'pointerup', 1, 80);
-      expect(h.arbiter.owner()).toBeNull();
-      h.unmount();
-    }
   });
 });

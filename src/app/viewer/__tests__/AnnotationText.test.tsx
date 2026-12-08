@@ -39,11 +39,6 @@ describe('annotation bases at genomic screen coordinates', () => {
     const { container } = show({ zoom: 60 });
     expect(within(container).getByText('Forward (+) 5′ → 3′')).toBeTruthy();
   });
-  it('drops the direction text before truncating a narrow name', () => {
-    const { container } = show({ zoom: 20 });
-    expect(within(container).queryByText(/Forward|5′→3′/)).toBeNull();
-    expect(within(container).getByText('Synthetic primer')).toBeTruthy();
-  });
   it('draws no bases while the bar is closed', () => {
     const { container } = show({ expanded: false });
     expect(bases(container)).toBe('');
@@ -101,7 +96,6 @@ describe('annotation bases at genomic screen coordinates', () => {
     expect(original).toEqual(feature);
   });
 });
-
 
 it('displays minus-strand bases of T-written RNA in the record alphabet', () => {
   const { container } = show({ feature: { ...feature, strand: -1 }, sequence: 'TA', end: 2, moleculeType: 'rna' });

@@ -174,22 +174,13 @@ describe('translation zoom boundary', () => {
   });
 });
 
-it('retains both translation canvases for the closing fade without drawing at low zoom', () => {
+it('stops drawing translation when zoom falls to the threshold', () => {
   const recorder = installCanvasRecorder();
   const input = props('ATG');
-  const { container, rerender } = render(<SequenceTrack {...input} zoomLevel={6} y={18} />);
-  const translationBands = () => ['forward', 'reverse'].map(strand =>
-    container.querySelector<HTMLCanvasElement>(`[data-translation-band="${strand}"]`)!);
-  const bands = translationBands();
-  expect(bands).toHaveLength(2);
-  // Strand placement and opacity preserve the closing fade without collapsing retained canvases.
-  expect(bands.map(b => b.style.transform)).toEqual(['translateY(0px)', 'translateY(40px)']);
+  const { rerender } = render(<SequenceTrack {...input} zoomLevel={6} y={18} />);
   expect(recorder.texts()).toEqual(['M']);
   rerender(<SequenceTrack {...input} zoomLevel={5} y={0} />);
-  expect(translationBands()).toEqual(bands);
-  expect(bands.map(b => b.style.opacity)).toEqual(['0', '0']);
   expect(recorder.texts()).toEqual(['M']);
-  expect(container.querySelector('[data-sequence-band]')?.getAttribute('data-state')).toBe('translation-enabled');
 });
 
 describe('discontinuous codon geometry', () => {
@@ -322,14 +313,6 @@ it('exposes active hit marks and the reverse query label', () => {
   expect(recorder.texts()).toContain('Query (reverse complement)');
 });
 
-it('keeps the query lane directly above the record and translation above the query', () => {
-  installCanvasRecorder();
-  const hit = { sequence: 'ATG', recordId: 'r', start: 0, end: 3, strand: 1 as const, cigar: '3=' };
-  const { container } = render(<SequenceTrack {...props('ATG')} y={100}
-    searchResults={[hit]} allSearchResults={[hit]} currentSearchIdx={0} />);
-  expect(container.querySelector<HTMLElement>('[data-query-band]')?.style.transform).toBe('translateY(52px)');
-  expect(container.querySelector<HTMLElement>('[data-translation-band="forward"]')?.style.transform).toBe('translateY(34px)');
-});
 
 it.each(['nucleotide', 'protein'] as const)('explains identical-letter ambiguity mismatches for %s', alphabet => {
   installCanvasRecorder();

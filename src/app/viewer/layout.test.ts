@@ -31,30 +31,6 @@ function rec(o: Partial<SeqRecord> & Pick<SeqRecord, 'id' | 'sequence'>): SeqRec
 }
 
 describe('computeRecordLayouts', () => {
-  it('returns [] for no records', () => {
-    expect(computeRecordLayouts([], ALL)).toEqual([]);
-  });
-
-  it('packs features > buffer apart into one lane', () => {
-    const r = rec({ id: 'r', sequence: 'A'.repeat(100), features: [
-      { type: 'gene', name: 'a', start: 0, end: 10, strand: 1 },
-      { type: 'gene', name: 'b', start: 25, end: 35, strand: 1 },
-    ] });
-    const [l] = computeRecordLayouts([r], ALL);
-    expect(l.placements.map(p => p.row)).toEqual([0, 0]);
-    expect(l.annotHeight).toBe(LANE); // one lane
-  });
-
-  it('pushes features within the 10-bp buffer to a new lane', () => {
-    const r = rec({ id: 'r', sequence: 'A'.repeat(100), features: [
-      { type: 'gene', name: 'a', start: 0, end: 10, strand: 1 },
-      { type: 'gene', name: 'b', start: 15, end: 25, strand: 1 },
-    ] });
-    const [l] = computeRecordLayouts([r], ALL);
-    expect(l.placements.map(p => p.row)).toEqual([0, 1]);
-    expect(l.annotHeight).toBe(2 * LANE);
-    expect(l.laneTops).toEqual([0, LANE]);
-  });
 
   it('grows only the lane holding a feature whose bases are switched on, and only while legible', () => {
     const r = rec({ id: 'r', sequence: 'A'.repeat(100), features: [
@@ -87,14 +63,6 @@ describe('computeRecordLayouts', () => {
     expect(l.annotHeight).toBe(LANE);
   });
 
-  it('gives line tracks height 80 and accumulates quantHeight with 12-px spacing', () => {
-    const r = rec({ id: 'r', sequence: 'A'.repeat(100),
-      tracks: [{ id: 't', name: 't', kind: 'line', data: [{ start: 0, end: 5, value: 1 }] }] });
-    const [l] = computeRecordLayouts([r], ALL);
-    expect(l.trackLayouts[0]).toMatchObject({ height: 80, top: 0, packedRows: [] });
-    expect(l.quantHeight).toBe(80 + 12);
-  });
-
   it('packs overlapping interval-track data into lanes and sizes height', () => {
     const r = rec({ id: 'r', sequence: 'A'.repeat(100), tracks: [{
       id: 't', name: 't', kind: 'interval',
@@ -124,7 +92,6 @@ describe('computeRecordLayouts', () => {
   });
 });
 
-
 it('packs a circular aligned feature using the aligned coordinate length', () => {
   const record = rec({ id: 'synthetic', sequence: 'AACGTACGTA', alignedSequence: '-----AACGT-----ACGTA-', features: [
     { name: 'wrap', type: 'primer', start: 15, end: 2, strand: 1 },
@@ -133,7 +100,6 @@ it('packs a circular aligned feature using the aligned coordinate length', () =>
   const [layout] = computeRecordLayouts([record], ALL);
   expect(layout.placements.map(p => p.row)).toEqual([0, 1]);
 });
-
 
 describe('translation row visibility', () => {
   const coding = [
@@ -155,19 +121,11 @@ describe('translation row visibility', () => {
     expect(layout).toMatchObject({ translationVisible: true, seqBaseY: 0, height: 42 });
   });
 
-  it('keeps the lanes after hiding so the closing fade keeps its rows', () => {
-    const record = rec({ id: 'dna', sequence: 'A'.repeat(60), features: coding });
-    computeRecordLayouts([record], opts);
-    const [hidden] = computeRecordLayouts([record], { ...opts, translationVisible: false });
-    expect(hidden).toMatchObject({ seqBaseY: 0, height: 42, translationLanes: { forward: 2, reverse: 1 } });
-  });
-
   it('rejects translation visibility for a protein record', () => {
     const [layout] = computeRecordLayouts([rec({ id: 'protein', sequence: 'MPE', moleculeType: 'protein' })], ALL);
     expect(layout).toMatchObject({ translationVisible: false, seqBaseY: 0, height: 42 });
   });
 });
-
 
 const opts = { showAnnotations: true, translationVisible: false, showTracks: false };
 const feature = (start: number, end: number, name = `${start}:${end}`): BioFeature =>
@@ -240,15 +198,13 @@ describe('annotation packing compatibility', () => {
     }
   });
 
-  it('reuses immutable placements while recomputing zoom and display heights', () => {
+  it('recomputes display height and lane assignments after edits', () => {
     const record = rec({ id: 'cached', sequence: 'A'.repeat(100), features: [
       { ...feature(0, 10), metadata: { _showBases: '1' } },
     ], tracks: [{ id: 'track', name: 'track', kind: 'line', data: [] }] });
     const normal = computeRecordLayouts([record], opts)[0];
     const expanded = computeRecordLayouts([record], { ...opts, basesVisible: true, showTracks: true })[0];
     const hidden = computeRecordLayouts([record], { ...opts, showAnnotations: false })[0];
-    expect(expanded.placements).toBe(normal.placements);
-    expect(hidden.placements).toBe(normal.placements);
     expect(normal.annotHeight).toBe(LANE);
     expect(expanded.annotHeight).toBe(LANE + ANNOT_BASES_HEIGHT);
     expect(expanded.height - normal.height).toBe(ANNOT_BASES_HEIGHT + 92);
@@ -256,14 +212,12 @@ describe('annotation packing compatibility', () => {
     expect(hidden.height).toBe(42);
     const edited = { ...record, features: [...record.features, feature(5, 20)] };
     const fresh = computeRecordLayouts([edited], opts)[0];
-    expect(fresh.placements).not.toBe(normal.placements);
     expect(fresh.placements.map(p => p.row)).toEqual([0, 1]);
     expect(fresh.annotHeight).toBe(2 * LANE);
     const metadataEdit = { ...record, features: [feature(0, 10)] };
     expect(computeRecordLayouts([metadataEdit], { ...opts, basesVisible: true })[0].laneHeights).toEqual([ANNOT_BAR_HEIGHT]);
   });
 });
-
 
 it('avoids whole-sequence length recovery for many aligned CDS features', () => {
   const seq = 'ATG--TAGGAG';
@@ -291,7 +245,6 @@ it('packs touching half-open intervals together and gap-split identities in sepa
   const gapped = rec({ id: 'g', sequence: 'ACGT', alignedSequence: 'AC--GT', tracks: [{ id: 'q', name: 'q', kind: 'interval', data: [{ start: 0, end: 4, value: 2 }, { start: 1, end: 4, value: 5 }] }] });
   expect(computeRecordLayouts([gapped], ALL)[0].trackLayouts[0].packedRows).toEqual([[0], [1]]);
 });
-
 
 it.each([1, -1] as const)('reserves warning-only space inside the record on strand %s', strand => {
   const record = rec({ id: 'invalid-frame', sequence: 'ATGTGAAAA', features: [

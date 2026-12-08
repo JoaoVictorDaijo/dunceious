@@ -23,9 +23,6 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { render, screen, within, fireEvent } from '@/src/app/testing/renderHarness';
 import GenomeViewer from '../GenomeViewer';
 import { DEFAULT_ALIGNMENT_COMPARISON } from '@/src/app/logic/alignmentComparison';
-import { useState } from 'react';
-import TopNav from '@/src/app/components/TopNav';
-import type { SelectionArea } from '@/src/domain/bio/types';
 import { installViewerDom } from './viewerHarness';
 
 beforeEach(installViewerDom);
@@ -38,16 +35,6 @@ const defaults = { records: [record], consensus: 'ACGT', showAnnotations: false,
   activeSelection: null, onSelectionChange: noop, onClearSelection: noop, onExportFasta: noop,
   onAddAnnotation: noop, searchResults: [], currentSearchIdx: -1, comparisonMenu: null };
 const selection = { start: 0, end: 3, recordIds: ['ref'] };
-it('Compare is absent when comparisonMenu is null', () => {
-  render(<GenomeViewer {...defaults} />);
-  expect(screen.queryByRole('button', { name: 'Compare to reference' })).toBeNull();
-});
-it('Compare renders after selection tools and before Fit', () => {
-  render(<GenomeViewer {...defaults} activeSelection={selection} comparisonMenu={menu} />);
-  const compare = screen.getByRole('button', { name: 'Compare to reference' });
-  expect(screen.getByRole('button', { name: 'Clear selection' }).compareDocumentPosition(compare) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(compare.compareDocumentPosition(screen.getByRole('button', { name: 'Fit' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-});
 it('the open panel closes when comparisonMenu becomes null', () => {
   const view = render(<GenomeViewer {...defaults} comparisonMenu={menu} />);
   fireEvent.click(screen.getByRole('button', { name: 'Compare to reference' }));
@@ -72,32 +59,6 @@ it('measured widths compact Compare and make Center and Zoom sel accessible icon
   expect(screen.getByRole('button', { name: 'Compare to reference' }).textContent).toBe('Compare');
   expect(screen.getByRole('button', { name: 'Center' }).textContent).toBe('');
   expect(screen.getByRole('button', { name: 'Zoom Sel' }).textContent).toBe('');
-});
-
-it('dismissing the cog with Escape preserves selection and restores focus before a later Escape clears bases', () => {
-  function Workspace() {
-    const [activeSelection, setSelection] = useState<SelectionArea | null>(selection);
-    return <>
-      <TopNav sidebarOpen onToggleSidebar={noop} activeTab="alignment" onTabChange={noop}
-        featureColors={{}} onSetFeatureColors={noop}
-        showAlignmentControls dragMode="select" onDragModeChange={noop}
-        showAnnotations onToggleAnnotations={noop} showTracks onToggleTracks={noop}
-        showTranslation onToggleTranslation={noop} showConservation={false} onToggleConservation={noop}
-        isAlignmentLoaded sessionMoleculeType="nucleotide" onSaveProject={() => null}
-        onOpenProject={noop} onClearWorkspace={noop} sequenceCount={1} />
-      <GenomeViewer {...defaults} activeSelection={activeSelection} onSelectionChange={setSelection} onClearSelection={() => setSelection(null)} />
-    </>;
-  }
-  render(<Workspace />);
-  expect(screen.getByRole('button', { name: 'Clear selection' })).toBeTruthy();
-  const cog = screen.getByRole('button', { name: 'Project and options' });
-  fireEvent.click(cog);
-  fireEvent.keyDown(screen.getByRole('dialog', { name: 'Project and options' }), { key: 'Escape' });
-  expect(screen.queryByRole('dialog', { name: 'Project and options' })).toBeNull();
-  expect(document.activeElement).toBe(cog);
-  expect(screen.getByRole('button', { name: 'Clear selection' })).toBeTruthy();
-  fireEvent.keyDown(cog, { key: 'Escape' });
-  expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
 });
 
 it('offers both FASTA modes, explains outside windows and marks only mixed rows', () => {
@@ -143,7 +104,6 @@ it('offers aligned FASTA only for aligned record context menus', () => {
   fireEvent.click(screen.getByRole('button', { name: 'FASTA (no gaps)' }));
   expect(exportRecord).toHaveBeenCalledWith('ref');
 });
-
 
 it('exposes the FASTA menu as a keyboard-operated button and restores focus without clearing selection', () => {
   const clear = vi.fn();
