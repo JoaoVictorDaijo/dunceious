@@ -300,7 +300,7 @@ it('discards forged caches, on a CDS hiding a definite internal stop and on any 
   expect(isFeatureBroken(feature, loaded.project.records[0])).toBe(true);
 });
 
-it.each([[1, 1], [0], [0, 2], [-1, 0], [0, 0.5], 'bad'])('refuses malformed writtenOrder %j with a named reason', writtenOrder => {
+it.each([[[1, 1]], [[0]], [[0, 2]], [[-1, 0]], [[0, 0.5]], ['bad']])('refuses malformed writtenOrder %j with a named reason', writtenOrder => {
   const records = [{ ...record, features: [{ type: 'gene', name: 'mixed', start: 0, end: 4, strand: 1,
     segments: [{ start: 0, end: 2, strand: 1 }, { start: 2, end: 4, strand: -1 }], writtenOrder }] }];
   expect(parseProject(JSON.stringify({ ...state, format: 2, records }))).toEqual({ ok: false,
