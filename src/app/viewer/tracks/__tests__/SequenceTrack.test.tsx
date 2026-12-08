@@ -350,6 +350,11 @@ it('keeps even a subpixel hit visible when its base is not the pixel sample', ()
   render(<SequenceTrack {...props('A'.repeat(100), [])} showTranslation={false} zoomLevel={0.25}
     xScale={d3.scaleLinear().domain([0, 100]).range([0, 25])} searchResults={[hit]} allSearchResults={[hit]} currentSearchIdx={0} />);
   expect(recorder.fillRects().filter(([x, , width]) => x === 0 && width === 1.2)).toEqual([]);
+  // The hit covers alignment column 0. At 1/4 pixel per column, it occupies x=0 through x=0.25.
+  const highlightedSpans = recorder.fillRects()
+    .filter((_, index) => recorder.fillColors()[index] === '#fbbf24')
+    .map(([x, , width]) => [x, width]);
+  expect(highlightedSpans).toContainEqual([0, 0.25]);
 });
 
 it('bounds whole-sequence length recovery independently of aligned CDS count', () => {

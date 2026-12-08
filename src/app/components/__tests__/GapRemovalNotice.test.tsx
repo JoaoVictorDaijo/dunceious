@@ -49,6 +49,17 @@ describe('GapRemovalNotice', () => {
     expect(text).toContain('load it as a pre-aligned FASTA instead');
   });
 
+  it('requests the load when Load without gaps is activated', () => {
+    const onLoad = vi.fn();
+    const onClose = vi.fn();
+    render(<GapRemovalNotice notices={notices} onClose={onClose} onLoad={onLoad} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load without gaps' }));
+
+    expect(onLoad).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('closes from the button and from Escape', () => {
     const onClose = showNotice();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Load without gaps' }));

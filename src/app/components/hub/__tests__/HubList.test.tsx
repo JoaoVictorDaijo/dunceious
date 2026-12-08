@@ -170,6 +170,22 @@ it('scrolls by dragging or paging the overview rail and releases on pointer up',
   expect(viewport.scrollTop).toBeGreaterThan(moved);
 });
 
+it('stops scrolling when a rail drag is cancelled', () => {
+  const sequence = { ...records[0], features: Array.from({ length: 20 }, (_, i) => ({ name: `f${i}`, type: 'gene', start: i * 4, end: i * 4 + 3, strand: 1 as const })) };
+  const { container } = render(<Subject values={[sequence, records[1]]} />);
+  const viewport = container.querySelector<HTMLElement>('.scrollbar-on-light')!;
+  const thumb = screen.getByLabelText('Overview rail').querySelector<HTMLElement>('[data-scroll-thumb]')!;
+  fireEvent(thumb, new MouseEvent('pointerdown', { bubbles: true, clientY: 10 }));
+  fireEvent(thumb, new MouseEvent('pointermove', { bubbles: true, clientY: 60 }));
+  const moved = viewport.scrollTop;
+  expect(moved).toBeGreaterThan(0);
+
+  fireEvent.pointerCancel(thumb);
+  fireEvent(thumb, new MouseEvent('pointermove', { bubbles: true, clientY: 90 }));
+
+  expect(viewport.scrollTop).toBe(moved);
+});
+
 it('mounts a 200,000-interval track and focuses its full bounds', () => {
   const focused = vi.fn();
   const record: SeqRecord = { ...records[0], sequence: 'A'.repeat(400001), features: [], tracks: [{

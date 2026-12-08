@@ -68,3 +68,14 @@ it('names the scoring pass in the monitor and minimized pill', () => {
   update(job);
   expect(screen.getByRole('button', { name: /Local search · 12\/50/ })).toBeTruthy();
 });
+
+it('closes an open monitor when the search is invalidated', () => {
+  const { update } = monitor();
+  act(() => vi.advanceTimersByTime(1000));
+  expect(screen.getByRole('dialog', { name: 'Local search job monitor' })).toBeTruthy();
+
+  update({ phase: 'idle', startedAt: 0,
+    progress: { phase: 'score', streamsDone: 0, streamsTotal: 0, currentFraction: 0 } });
+
+  expect(screen.queryByRole('dialog', { name: 'Local search job monitor' })).toBeNull();
+});
