@@ -19,21 +19,19 @@
  */
 
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { render, screen } from '@/src/app/testing/renderHarness';
 import ShellRoot from '../ShellRoot';
 
 vi.mock('../../App', () => { throw new Error('chunk gone'); });
 
-describe('ShellRoot when a UI chunk fails to load', () => {
-  it('offers a reload instead of a blank page', async () => {
-    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      render(<ShellRoot env={{ coarsePointer: false, screenWidth: 1440, screenHeight: 900, search: '' }} />);
-      expect((await screen.findByRole('alert')).textContent).toContain('Something went wrong loading Dunceious.');
-      expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
-    } finally {
-      quiet.mockRestore();
-    }
-  });
+it('offers a reload instead of a blank page', async () => {
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    render(<ShellRoot env={{ coarsePointer: false, screenWidth: 1440, screenHeight: 900, search: '' }} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Something went wrong loading Dunceious.');
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+  } finally {
+    quiet.mockRestore();
+  }
 });
