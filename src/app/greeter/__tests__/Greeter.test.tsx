@@ -20,7 +20,7 @@
 
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@/src/app/testing/renderHarness';
+import { act, fireEvent, render, screen } from '@/src/app/testing/renderHarness';
 import Greeter from '../Greeter';
 
 vi.mock('../../showroom/Showroom', async () => {
@@ -33,10 +33,28 @@ vi.mock('../../showroom/Showroom', async () => {
 
 beforeEach(() => {
   window.scrollTo = vi.fn();
-  render(<Greeter />);
+});
+
+it('keeps the keyboard-selected position after interrupting the intro glide', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  const view = render(<Greeter />);
+  try {
+    const lens = screen.getByRole('slider', { name: 'Position in the phage T7 genome' });
+    // The glide starts on the first 1-based residue.
+    expect(lens.getAttribute('aria-valuenow')).toBe('1');
+    fireEvent.keyDown(lens, { key: 'End' });
+    await act(async () => { await new Promise<number>(resolve => requestAnimationFrame(resolve)); });
+
+    // The bundled T7 GenBank LOCUS is 39,937 bp, so End selects 1 + 39,937 − 1.
+    expect(lens.getAttribute('aria-valuenow')).toBe('39937');
+  } finally {
+    view.unmount();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('Greeter hero', () => {
+  beforeEach(() => { render(<Greeter />); });
   it('opens the genome on the gene 10 frameshift', () => {
     const lens = screen.getByRole('slider', { name: 'Position in the phage T7 genome' });
     expect(lens.getAttribute('aria-valuenow')).toBe('23989');
@@ -77,6 +95,7 @@ describe('Greeter hero', () => {
 });
 
 describe('Greeter home', () => {
+  beforeEach(() => { render(<Greeter />); });
   it('opens a fresh test drive after exiting', async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Test-drive the workbench' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Change sample state' }));

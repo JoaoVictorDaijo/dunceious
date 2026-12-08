@@ -20,7 +20,8 @@
 
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { render, screen } from '@/src/app/testing/renderHarness';
+import type {} from 'vitest/jsdom';
+import { fireEvent, render, screen } from '@/src/app/testing/renderHarness';
 import ShellRoot from '../ShellRoot';
 
 vi.mock('../../App', () => { throw new Error('chunk gone'); });
@@ -31,6 +32,17 @@ it('offers a reload instead of a blank page', async () => {
     render(<ShellRoot env={{ coarsePointer: false, screenWidth: 1440, screenHeight: 900, search: '' }} />);
     expect((await screen.findByRole('alert')).textContent).toContain('Something went wrong loading Dunceious.');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    const navigation = vi.fn();
+    jsdom.virtualConsole.on('jsdomError', navigation);
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      // jsdom reports unsupported navigation when the real reload boundary is reached.
+      expect(navigation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        message: 'Not implemented: navigation to another Document',
+      }));
+    } finally {
+      jsdom.virtualConsole.off('jsdomError', navigation);
+    }
   } finally {
     quiet.mockRestore();
   }

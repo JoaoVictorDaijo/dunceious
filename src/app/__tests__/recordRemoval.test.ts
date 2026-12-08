@@ -33,7 +33,11 @@ function makeRecord(id: string): SeqRecord {
 describe('removeRecordFromProject', () => {
   it('filters the removed record out of project records', () => {
     const records = [makeRecord('r1'), makeRecord('r2'), makeRecord('r3')];
+    const original = structuredClone(records);
     const result = removeRecordFromProject(records, 'r2');
+
+    expect(result).not.toBe(records);
+    expect(records).toEqual(original);
 
     expect(result.map(r => r.id)).toEqual(['r1', 'r3']);
   });
