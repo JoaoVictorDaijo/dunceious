@@ -31,6 +31,11 @@ const back = () => screen.getByRole('button', { name: 'Back' });
 const sidebar = () => screen.getByRole('complementary', { name: 'Sidebar' });
 const touch = { pointerType: 'touch', pointerId: 7, clientX: 100, clientY: 50 };
 
+function mountHub(options?: Parameters<typeof mountShowroom>[0]) {
+  const view = mountShowroom(options);
+  return { ...view, hub: openHub() };
+}
+
 function openExport() {
   fireEvent.click(within(nav()).getByRole('button', { name: 'Export…' }));
   return exportDialog();
@@ -66,8 +71,7 @@ function openEveryDisclosure() {
 
 describe('showroom guards beyond the viewer', () => {
   it('long-press and context menu are guarded in the Hub and in Export', () => {
-    const view = mountShowroom();
-    const hub = openHub();
+    const { hub, ...view } = mountHub();
 
     const byFeature = within(hub).getByRole('tab', { name: /^By feature/ });
     expect(fireEvent.contextMenu(byFeature, { clientX: 30, clientY: 40 })).toBe(false);
@@ -106,7 +110,6 @@ describe('showroom guards beyond the viewer', () => {
     expect(onClick).not.toHaveBeenCalled();
     view.expectNoSideEffects();
   });
-
 });
 
 describe('showroom project shortcuts', () => {
@@ -142,8 +145,7 @@ describe('showroom project shortcuts', () => {
   });
 
   it("the Hub's toolbar in the top bar is guarded like the Hub, its search field left to the browser", () => {
-    const view = mountShowroom();
-    openHub();
+    const view = mountHub();
     const tools = screen.getByLabelText('Workspace tools');
     const exportButton = within(tools).getByRole('button', { name: 'Export…' });
     expect(fireEvent.contextMenu(exportButton, { clientX: 30, clientY: 40 })).toBe(false);
@@ -168,9 +170,8 @@ describe('showroom project shortcuts', () => {
 describe('showroom portrait over open dialogs', () => {
   it('portrait with Export open keeps Back reachable', () => {
     const onExit = vi.fn();
-    const view = mountShowroom({ onExit });
+    const view = mountHub({ onExit });
     emulateInert();
-    openHub();
     const dialog = openExport();
     fireEvent.click(within(dialog).getByRole('radio', { name: 'GenBank' }));
 
@@ -186,9 +187,8 @@ describe('showroom portrait over open dialogs', () => {
 
   it('portrait with the shortcuts sheet or the details panel open keeps Back reachable', () => {
     const onExit = vi.fn();
-    const view = mountShowroom({ onExit });
+    const { hub, ...view } = mountHub({ onExit });
     emulateInert();
-    const hub = openHub();
     fireEvent.keyDown(hub, { key: '?' });
     const sheet = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
 
@@ -211,8 +211,7 @@ describe('showroom portrait over open dialogs', () => {
 
 describe('showroom Export focus', () => {
   it('Export explanation owns focus and returns it', () => {
-    const view = mountShowroom();
-    openHub();
+    const view = mountHub();
     const dialog = openExport();
     fireEvent.click(within(dialog).getByRole('radio', { name: 'GenBank' }));
     const final = within(dialog).getByRole('button', { name: 'Export 3 sequences' });

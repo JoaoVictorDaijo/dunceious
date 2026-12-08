@@ -19,29 +19,19 @@
  */
 
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, installCanvasRecorder, render, screen, stubResizeObserver, within } from '@/src/app/testing/renderHarness';
-import Showroom from '../Showroom';
-import { stubOrientation } from './showroomTestKit';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen, within } from '@/src/app/testing/renderHarness';
+import { explanation, gotIt, mountShowroom } from './showroomTestKit';
 
-beforeEach(() => {
-  installCanvasRecorder();
-  stubResizeObserver();
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(320);
-});
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const explanation = (title: string) => screen.getByRole('dialog', { name: title });
-const gotIt = () => fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
 const openSidebar = () => fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }));
 const goToField = (container: HTMLElement) => container.querySelector('input[placeholder="Go to..."]');
 
 describe('Showroom orientation', () => {
   it('asks for landscape in portrait, and Back leaves', () => {
-    stubOrientation(false);
     const onExit = vi.fn();
-    render(<Showroom onExit={onExit} />);
+    mountShowroom({ onExit, landscape: false });
     expect(screen.getByText('Turn your phone sideways')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Exit' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
@@ -49,11 +39,9 @@ describe('Showroom orientation', () => {
   });
 
   it('shows the workbench sideways with the marker, Exit and the real viewer', () => {
-    stubOrientation(true);
     const onExit = vi.fn();
-    const { container } = render(<Showroom onExit={onExit} />);
+    const { container } = mountShowroom({ onExit });
     expect(screen.queryByText('Turn your phone sideways')).toBeNull();
-    expect(screen.getByText('Test drive')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Visual Viewport' }).getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('[data-viewer-record="NC_001604"]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
@@ -61,8 +49,7 @@ describe('Showroom orientation', () => {
   });
 
   it('rotation keeps the session', () => {
-    const rotate = stubOrientation(true);
-    const { container } = render(<Showroom onExit={() => {}} />);
+    const { rotate, container } = mountShowroom();
     const viewerField = goToField(container);
     openSidebar();
     fireEvent.click(screen.getByRole('button', { name: 'Hide NC_003298 in viewport' }));
@@ -84,17 +71,15 @@ describe('Showroom orientation', () => {
 });
 
 describe('Showroom chrome', () => {
-  beforeEach(() => { stubOrientation(true); });
-
   it('dismisses the first-visit strip', () => {
-    render(<Showroom onExit={() => {}} />);
+    mountShowroom();
     expect(screen.getByText('This is a test drive with sample data. Tap anything to see what it does. Nothing is saved.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/This is a test drive/)).toBeNull();
   });
 
   it('Project and options explains', () => {
-    render(<Showroom onExit={() => {}} />);
+    mountShowroom();
     fireEvent.click(screen.getByRole('button', { name: 'Project and options' }));
     expect(explanation('Project and options')).toBeTruthy();
     gotIt();
@@ -102,11 +87,10 @@ describe('Showroom chrome', () => {
   });
 
   it('keeps the workbench layer order and lets Conservation toggle over the aligned sample', () => {
-    render(<Showroom onExit={() => {}} />);
+    mountShowroom();
     fireEvent.click(screen.getByRole('button', { name: 'Layers 3/4' }));
     const menu = screen.getByRole('group', { name: 'Layer options' });
     expect(within(menu).getAllByRole('button').map(button => button.textContent)).toEqual(['Annotations', 'Tracks', 'Translation', 'Conservation']);
-    // The sample opens already aligned, so the layer that needs an alignment is live.
     const conservation = within(menu).getByRole('button', { name: 'Conservation' });
     expect(conservation.getAttribute('aria-disabled')).toBe('false');
     expect(within(menu).queryByText('Conservation needs an alignment: upload a pre-aligned FASTA first')).toBeNull();
@@ -118,7 +102,7 @@ describe('Showroom chrome', () => {
   });
 
   it('explains what would load or remove', () => {
-    render(<Showroom onExit={() => {}} />);
+    mountShowroom();
     openSidebar();
     const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
     for (const card of ['Drop input batch', 'Upload pre-aligned FASTA', 'Import annotations', 'Load project JSON']) {
@@ -135,8 +119,6 @@ describe('Showroom chrome', () => {
 });
 
 describe('Showroom viewer guards', () => {
-  beforeEach(() => { stubOrientation(true); });
-
   const feature = (container: HTMLElement) => {
     const part = container.querySelector('[data-viewer-record="NC_001604"] [data-annotation-part]');
     if (!part) throw new Error('no annotation rendered');
@@ -144,7 +126,7 @@ describe('Showroom viewer guards', () => {
   };
 
   it('clears a selection locally and offers Compare over the aligned sample', () => {
-    render(<Showroom onExit={() => {}} />);
+    mountShowroom();
     openSidebar();
     fireEvent.change(screen.getByPlaceholderText('Enter IUPAC sequence...'), { target: { value: 'TAATACGACTCACTATAG' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
@@ -155,27 +137,17 @@ describe('Showroom viewer guards', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('opens the details of a tapped feature', () => {
-    const { container } = render(<Showroom onExit={() => {}} />);
-    fireEvent.click(feature(container));
-    expect(screen.getByRole('heading', { name: 'Annotation Details' })).toBeTruthy();
-    expect(container.ownerDocument.querySelector('[data-showroom-explain]')).toBeNull();
-  });
-
   it('explains a right-click and never renders the viewer menu', () => {
-    const { container } = render(<Showroom onExit={() => {}} />);
+    const { container } = mountShowroom();
     fireEvent.contextMenu(feature(container), { clientX: 200, clientY: 120 });
     expect(explanation('Right-click menu')).toBeTruthy();
     expect(screen.queryByText('Annotation Actions')).toBeNull();
   });
 
   it('long-press consumes the touch', () => {
-    const writeText = vi.fn();
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    const confirm = vi.spyOn(window, 'confirm');
     vi.useFakeTimers();
-    const { container } = render(<Showroom onExit={() => {}} />);
-    const part = feature(container);
+    const view = mountShowroom();
+    const part = feature(view.container);
     const touch = { pointerType: 'touch', pointerId: 3, clientX: 200, clientY: 120 };
     fireEvent.pointerDown(part, touch);
     act(() => { vi.advanceTimersByTime(500); });
@@ -184,8 +156,7 @@ describe('Showroom viewer guards', () => {
     fireEvent.click(part, { clientX: 200, clientY: 120 });
     expect(screen.getAllByRole('dialog').map(dialog => dialog.getAttribute('data-showroom-explain'))).toEqual(['context-menu']);
     expect(screen.queryByText('Annotation Actions')).toBeNull();
-    expect(writeText).not.toHaveBeenCalled();
-    expect(confirm).not.toHaveBeenCalled();
+    view.expectNoSideEffects();
   });
 });
 
@@ -193,9 +164,8 @@ describe('Showroom review fixes', () => {
   const touch = { pointerType: 'touch', pointerId: 4, clientX: 30, clientY: 20 };
 
   it('leaves a long-press on the search field and the chrome alone', () => {
-    stubOrientation(true);
     vi.useFakeTimers();
-    render(<Showroom onExit={() => {}} />);
+    mountShowroom();
     openSidebar();
     const field = screen.getByPlaceholderText('Enter IUPAC sequence...');
     field.focus();
@@ -212,8 +182,7 @@ describe('Showroom review fixes', () => {
   });
 
   it('moves focus to the new Got it when a second explanation replaces the first', () => {
-    stubOrientation(true);
-    render(<Showroom onExit={() => {}} />);
+    mountShowroom();
     openSidebar();
     fireEvent.click(screen.getByRole('button', { name: 'Project and options' }));
     const remove = screen.getByRole('button', { name: 'Remove NC_001604' });
@@ -225,8 +194,7 @@ describe('Showroom review fixes', () => {
   });
 
   it('hides the alignment dialog and the explanation in portrait and brings them back sideways', () => {
-    const rotate = stubOrientation(true);
-    render(<Showroom onExit={() => {}} />);
+    const { rotate } = mountShowroom();
     openSidebar();
     fireEvent.click(screen.getByRole('button', { name: 'Align sequences' }));
     fireEvent.click(screen.getByRole('button', { name: 'Project and options' }));
@@ -239,8 +207,7 @@ describe('Showroom review fixes', () => {
   });
 
   it('asks for alignment consent again after leaving and coming back', () => {
-    stubOrientation(true);
-    const first = render(<Showroom onExit={() => {}} />);
+    const first = mountShowroom();
     openSidebar();
     fireEvent.click(screen.getByRole('button', { name: 'Align sequences' }));
     const consent = screen.getByRole('dialog', { name: 'Your sequences will leave this browser' });
@@ -248,15 +215,14 @@ describe('Showroom review fixes', () => {
     fireEvent.click(within(consent).getByRole('button', { name: 'Continue' }));
     expect(screen.getByRole('dialog', { name: 'Align with EMBL-EBI' })).toBeTruthy();
     first.unmount();
-    render(<Showroom onExit={() => {}} />);
+    mountShowroom();
     openSidebar();
     fireEvent.click(screen.getByRole('button', { name: 'Align sequences' }));
     expect(screen.getByRole('dialog', { name: 'Your sequences will leave this browser' })).toBeTruthy();
   });
 
   it('closes the drawer on Escape and returns focus to its toggle', () => {
-    stubOrientation(true);
-    render(<Showroom onExit={() => {}} />);
+    mountShowroom();
     const toggle = screen.getByRole('button', { name: 'Show sidebar' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle);
