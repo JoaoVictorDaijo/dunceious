@@ -82,6 +82,20 @@ describe('Showroom search', () => {
     expect(JSON.parse(screen.getByLabelText('Viewer selection').textContent!)).toEqual({ start: expected[0].start, end: expected[0].end, recordIds: [expected[0].recordId] });
   });
 
+  it('preserves a manually selected record when clearing workspace search', () => {
+    startSession();
+    searchFor('TAATACGACTCACTATAG');
+    expect(within(sidebar()).getAllByRole('button', { name: /^Annotate match/ }).length).toBeGreaterThan(0);
+    fireEvent.click(within(sidebar()).getByRole('button', { name: 'NC_003298' }));
+    fireEvent.click(within(sidebar()).getByRole('button', { name: 'Clear search' }));
+
+    expect(within(sidebar()).queryByRole('button', { name: /^Annotate match/ })).toBeNull();
+    // Choosing a record targets its origin with a zero-width range at offset zero.
+    expect(JSON.parse(screen.getByLabelText('Viewer selection').textContent!)).toEqual({
+      start: 0, end: 0, recordIds: ['NC_003298'],
+    });
+  });
+
   it('explains annotating and joining matches', () => {
     startSession();
     searchFor('TAATACGACTCACTATAG');
