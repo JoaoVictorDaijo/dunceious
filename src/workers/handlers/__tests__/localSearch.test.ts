@@ -23,15 +23,28 @@ import { expect, it, vi } from 'vitest';
 import type { LocalAlignment, LocalEngine } from '../../../core/search/local/engine';
 import { createLocalSearchHandler } from '../localSearch';
 import type { LocalSearchResponse, LocalSearchRequest } from '../../protocol';
-const wasm = readFileSync('public/wasm/local-align.wasm');
-export const request: Extract<LocalSearchRequest, { type: 'search' }> = { type: 'search', phase: 'align', requestId: 1, boundScore2: null, query: 'AA', scoring: 'EDNAFULL', moleculeType: 'dna', limit: 10,
+
+function copyBytes(bytes: Buffer): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+const wasm = copyBytes(readFileSync('public/wasm/local-align.wasm'));
+
+function setup(instantiate?: Parameters<typeof createLocalSearchHandler>[1], yieldTask?: () => Promise<void>) {
+  const messages: LocalSearchResponse[] = [];
+  const handle = createLocalSearchHandler(message => messages.push(message), instantiate, yieldTask);
+  const init = (bytes = wasm, scoreWasm?: ArrayBuffer) =>
+    handle({ type: 'init', wasm: bytes, ...(scoreWasm ? { scoreWasm } : {}) });
+  return { handle, init, messages };
+}
+
+const request: Extract<LocalSearchRequest, { type: 'search' }> = { type: 'search', phase: 'align', requestId: 1, boundScore2: null, query: 'AA', scoring: 'EDNAFULL', moleculeType: 'dna', limit: 10,
   filters: { minIdentity: null, minQueryCoverage: null }, jobs: [0, 1].map(recordIndex => ({ recordIndex, record: { id: String(recordIndex), sequence: 'AAA' }, strand: 1, upperBoundScore2: 20 })) };
 it.each([
   ['query', '\uFB05'], ['query', '\uFB06'], ['record', '\uFB05'], ['record', '\uFB06'],
 ] as const)('reports unsupported %s symbol %s without publishing a result', async (side, symbol) => {
-  const messages: LocalSearchResponse[] = [];
-  const handle = createLocalSearchHandler(m => messages.push(m));
-  await handle({ type: 'init', wasm: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
+  const { handle, init, messages } = setup();
+  await init();
   await handle({ ...request, phase: 'score', scoring: 'EBLOSUM62', moleculeType: 'protein',
     query: side === 'query' ? `D${symbol}D` : 'DDD',
     jobs: [{ recordIndex: 0, record: { id: 'protein', sequence: side === 'record' ? `D${symbol}D` : 'DDD', moleculeType: 'protein' }, strand: 1 }] });
@@ -39,9 +52,8 @@ it.each([
     { type: 'error', requestId: 1, error: `Unsupported ${side} characters: ${symbol}` }]);
 });
 it('initializes from supplied bytes, reports progress and finishes every stream', async () => {
-  const messages: LocalSearchResponse[] = [];
-  const handle = createLocalSearchHandler(m => messages.push(m));
-  await handle({ type: 'init', wasm: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
+  const { handle, init, messages } = setup();
+  await init();
   await handle(request);
   expect(messages[0]).toEqual({ type: 'ready' });
   expect(messages.filter(m => m.type === 'progress').length).toBeGreaterThanOrEqual(4);
@@ -49,31 +61,28 @@ it('initializes from supplied bytes, reports progress and finishes every stream'
   expect(messages.filter(m => m.type === 'stream-done').map(m => m.outcome.recordIndex)).toEqual([0, 1]);
 });
 it('makes initialization and computation failures distinct', async () => {
-  const messages: LocalSearchResponse[] = [];
-  const handle = createLocalSearchHandler(m => messages.push(m));
-  await handle({ type: 'init', wasm: new ArrayBuffer(2) });
+  const { handle, init, messages } = setup();
+  await init(new ArrayBuffer(2));
   expect(messages[0]).toMatchObject({ type: 'init-error' });
   await handle(request);
   expect(messages[1]).toMatchObject({ type: 'error', requestId: 1 });
 });
 it('reports an engine failure without publishing a stream result', async () => {
-  const messages: LocalSearchResponse[] = [];
-  const handle = createLocalSearchHandler(m => messages.push(m), async () => ({ maxScore: () => 20, enumerate() { throw new Error('forced engine error'); }, scoreKernel: 'scalar' as const, peakMemoryBytes: () => 0 }));
-  await handle({ type: 'init', wasm: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
+  const { handle, init, messages } = setup(async () => ({ maxScore: () => 20, enumerate() { throw new Error('forced engine error'); }, scoreKernel: 'scalar' as const, peakMemoryBytes: () => 0 }));
+  await init();
   await handle(request);
   expect(messages.at(-1)).toEqual({ type: 'error', requestId: 1, error: 'forced engine error' });
   expect(messages.some(m => m.type === 'stream-done')).toBe(false);
 });
 
 it('forwards each stream engine heap high-water mark in bytes', async () => {
-  const messages: LocalSearchResponse[] = [];
   let peak = 0;
-  const handle = createLocalSearchHandler(m => messages.push(m), async () => ({
+  const { handle, init, messages } = setup(async () => ({
     maxScore: () => 0,
     enumerate: () => [][Symbol.iterator](),
     scoreKernel: 'scalar' as const, peakMemoryBytes: () => (peak += 65536),
   }));
-  await handle({ type: 'init', wasm: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
+  await init();
   await handle({ ...request, jobs: request.jobs.map(job => ({ ...job, upperBoundScore2: 0 })) });
   expect(messages.filter(m => m.type === 'stream-done').map(m => m.peakMemoryBytes)).toEqual([65536, 131072]);
 });
@@ -84,7 +93,6 @@ function alignment(score2: number, recordStart: number, length = 2): LocalAlignm
 }
 
 it('accepts a rising bound between passing and overlap-hidden alignments and closes the engine iterator', async () => {
-  const messages: LocalSearchResponse[] = [];
   const closed = vi.fn();
   const pulled: number[] = [];
   const engine: LocalEngine = {
@@ -100,10 +108,10 @@ it('accepts a rising bound between passing and overlap-hidden alignments and clo
     scoreKernel: 'scalar' as const, peakMemoryBytes: () => 65536,
   };
   let ticks = 0;
-  const handle = createLocalSearchHandler(m => messages.push(m), async () => engine, async () => {
+  const { handle, init, messages } = setup(async () => engine, async () => {
     if (++ticks === 2) await handle({ type: 'bound', requestId: 1, boundScore2: 20 });
   });
-  await handle({ type: 'init', wasm: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
+  await init();
   await handle({ ...request, jobs: [{ recordIndex: 0, record: { id: 'a', sequence: 'AAAA' }, strand: 1, upperBoundScore2: 20 }] });
   expect(ticks).toBe(2);
   expect(pulled).toEqual([20, 20, 10]);
@@ -115,9 +123,8 @@ it('accepts a rising bound between passing and overlap-hidden alignments and clo
 });
 
 it('yields to bound messages after filter-hidden alignments and never lowers the current bound', async () => {
-  const messages: LocalSearchResponse[] = [];
   let ticks = 0;
-  const handle = createLocalSearchHandler(m => messages.push(m), async () => ({
+  const { handle, init, messages } = setup(async () => ({
     maxScore: () => 20,
     *enumerate() { yield alignment(20, 0, 1); yield alignment(10, 1, 1); },
     scoreKernel: 'scalar' as const, peakMemoryBytes: () => 0,
@@ -126,7 +133,7 @@ it('yields to bound messages after filter-hidden alignments and never lowers the
     await handle({ type: 'bound', requestId: 1, boundScore2: 20 });
     await handle({ type: 'bound', requestId: 1, boundScore2: 1 });
   });
-  await handle({ type: 'init', wasm: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
+  await init();
   await handle({ ...request, filters: { minIdentity: null, minQueryCoverage: 100 }, jobs: request.jobs.slice(0, 1) });
   expect(ticks).toBe(1);
   expect(messages.some(m => m.type === 'hit')).toBe(false);
@@ -136,13 +143,12 @@ it('yields to bound messages after filter-hidden alignments and never lowers the
 });
 
 it('ignores stale bound messages across queries and resets the bound for a new request', async () => {
-  const messages: LocalSearchResponse[] = [];
-  const handle = createLocalSearchHandler(m => messages.push(m), async () => ({
+  const { handle, init, messages } = setup(async () => ({
     maxScore: () => 20,
     *enumerate() { yield alignment(20, 0); yield alignment(10, 2, 1); },
     scoreKernel: 'scalar' as const, peakMemoryBytes: () => 0,
   }), async () => { await handle({ type: 'bound', requestId: 1, boundScore2: 100 }); });
-  await handle({ type: 'init', wasm: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
+  await init();
   await handle({ ...request, jobs: request.jobs.slice(0, 1) });
   await handle({ ...request, requestId: 2, jobs: request.jobs.slice(0, 1) });
   expect(messages.filter(m => m.type === 'hit' && m.requestId === 1)).toHaveLength(1);
@@ -151,12 +157,11 @@ it('ignores stale bound messages across queries and resets the bound for a new r
 });
 
 it('scores an empty stream without creating a matcher context', async () => {
-  const messages: LocalSearchResponse[] = [];
   const enumerate = vi.fn(() => { throw new Error('must not enumerate'); });
-  const handle = createLocalSearchHandler(m => messages.push(m), async () => ({
+  const { handle, init, messages } = setup(async () => ({
     maxScore: () => 0, enumerate, scoreKernel: 'scalar' as const, peakMemoryBytes: () => 0,
   }));
-  await handle({ type: 'init', wasm: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
+  await init();
   await handle({ ...request, phase: 'score', jobs: request.jobs.slice(0, 1) });
   expect(enumerate).not.toHaveBeenCalled();
   expect(messages.some(m => m.type === 'hit')).toBe(false);
@@ -166,12 +171,11 @@ it('scores an empty stream without creating a matcher context', async () => {
 });
 
 it('scores without starting enumeration even when the live bound is higher', async () => {
-  const messages: LocalSearchResponse[] = [];
   const enumerate = vi.fn(() => { throw new Error('must not enumerate'); });
-  const handle = createLocalSearchHandler(m => messages.push(m), async () => ({
+  const { handle, init, messages } = setup(async () => ({
     maxScore: () => 20, enumerate, scoreKernel: 'scalar' as const, peakMemoryBytes: () => 0,
   }));
-  await handle({ type: 'init', wasm: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
+  await init();
   await handle({ ...request, phase: 'score', boundScore2: 100, jobs: request.jobs.slice(0, 1) });
   expect(enumerate).not.toHaveBeenCalled();
   expect(messages.filter(m => m.type === 'hit')).toEqual([]);
@@ -181,12 +185,11 @@ it('scores without starting enumeration even when the live bound is higher', asy
   } });
 });
 it('skips a stream strictly below the bound without instantiating its matcher context', async () => {
-  const messages: LocalSearchResponse[] = [];
   const enumerate = vi.fn(() => { throw new Error('must not instantiate'); });
-  const handle = createLocalSearchHandler(m => messages.push(m), async () => ({
+  const { handle, init, messages } = setup(async () => ({
     maxScore: () => 20, enumerate, scoreKernel: 'scalar' as const, peakMemoryBytes: () => 0,
   }));
-  await handle({ type: 'init', wasm: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
+  await init();
   await handle({ ...request, phase: 'align', boundScore2: 21,
     jobs: [{ ...request.jobs[0], upperBoundScore2: 20 }] });
   expect(enumerate).not.toHaveBeenCalled();
@@ -195,13 +198,12 @@ it('skips a stream strictly below the bound without instantiating its matcher co
   } });
 });
 it.each([10, 30, 0])('fails visibly when the first alignment disagrees with prepass score %i', async score => {
-  const messages: LocalSearchResponse[] = [];
   const closed = vi.fn();
-  const handle = createLocalSearchHandler(m => messages.push(m), async () => ({
+  const { handle, init, messages } = setup(async () => ({
     maxScore: () => score, scoreKernel: 'scalar' as const, peakMemoryBytes: () => 0,
     *enumerate() { try { if (score) yield alignment(20, 0); } finally { closed(); } },
   }));
-  await handle({ type: 'init', wasm: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
+  await init();
   await handle({ ...request, phase: 'align', jobs: [{ ...request.jobs[0], upperBoundScore2: score || 20 }] });
   expect(messages.at(-1)).toMatchObject({ type: 'error', error: 'Local alignment first score differs from scoring pass' });
   expect(messages.some(m => m.type === 'hit' || m.type === 'stream-done')).toBe(false);
@@ -209,26 +211,23 @@ it.each([10, 30, 0])('fails visibly when the first alignment disagrees with prep
 });
 it('compiles a supplied score module, uses it for scoring and fails init on corrupt score bytes', async () => {
   const score = readFileSync('public/wasm/local-align-ssw.wasm');
-  const copy = (b: Buffer) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   const kernels: string[] = [];
   const outcomes: unknown[] = [];
-  for (const scoreWasm of [undefined, copy(score)]) {
-    const messages: LocalSearchResponse[] = [];
-    const handle = createLocalSearchHandler(m => messages.push(m), async (module, options) => {
+  for (const scoreWasm of [undefined, copyBytes(score)]) {
+    const { handle, init, messages } = setup(async (module, options) => {
       const { instantiateLocalEngine } = await import('../../../core/search/local/engine');
       const engine = await instantiateLocalEngine(module, options);
       kernels.push(engine.scoreKernel);
       return engine;
     });
-    await handle({ type: 'init', wasm: copy(wasm), ...(scoreWasm ? { scoreWasm } : {}) });
+    await init(wasm, scoreWasm);
     await handle({ ...request, phase: 'score', query: 'ACGTTGCA',
       jobs: [{ recordIndex: 0, record: { id: 'r', sequence: 'TTACGTAGCATT' }, strand: 1 }] });
     outcomes.push(messages.filter(m => m.type === 'stream-done').map(m => m.type === 'stream-done' && m.outcome));
   }
   expect(kernels).toEqual(['scalar', 'ssw-simd']);
   expect(outcomes[1]).toEqual(outcomes[0]);
-  const messages: LocalSearchResponse[] = [];
-  const handle = createLocalSearchHandler(m => messages.push(m));
-  await handle({ type: 'init', wasm: copy(wasm), scoreWasm: new ArrayBuffer(2) });
+  const { init, messages } = setup();
+  await init(wasm, new ArrayBuffer(2));
   expect(messages).toMatchObject([{ type: 'init-error' }]);
 });
