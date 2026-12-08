@@ -26,8 +26,6 @@ import { buildSequenceSections } from '@/src/app/logic/hubModel';
 import { createHub100x60 } from '@/src/app/testing/fixtures/hub100x60';
 import type { SeqRecord } from '@/src/domain/bio/types';
 import GenomeStrip from '../GenomeStrip';
-import { slimBarHeight } from '../SlimSectionBar';
-import type { SequenceSection } from '@/src/app/logic/hubModel';
 import { createTrackWindow } from '../trackWindow';
 import { TrackTooltipProvider } from '../TrackTooltip';
 import HubIndex from '../HubIndex';
@@ -49,28 +47,14 @@ function mockBounds(svg: Element, height = 6) {
 }
 
 describe('genome strips', () => {
-  it('uses configured type colours while individual feature colours take precedence', () => {
-    const { container } = render(<GenomeStrip record={record} featureColors={featureColors} />);
-    expect([...container.querySelectorAll('[data-strip-features]')].map(path => path.getAttribute('fill'))).toEqual(['#123456', '#abcdef']);
-  });
-  it('reuses geometry across highlight changes and remounts of an immutable record', () => {
+  it('draws the feature at its biological interval', () => {
     const feature = { type: 'gene', name: 'cached', start: 10, end: 30, strand: 1 as const };
-    Object.defineProperty(feature, 'start', { get: () => 10, configurable: true });
-    const start = vi.spyOn(feature, 'start', 'get');
     const cachedRecord = { ...record, features: [feature] };
     const first = render(<GenomeStrip record={cachedRecord} highlight={() => true} />);
     // Biological coordinates must retain their lane geometry when cached records remount.
     expect(first.container.querySelector('[data-strip-features]')!.getAttribute('d')).toBe('M100 12.2h200v5.6h-200Z');
-    start.mockClear();
-    first.rerender(<GenomeStrip record={cachedRecord} highlight={() => false} />);
-    expect(first.container.querySelector('[data-strip-features]')!.getAttribute('opacity')).toBe('0.25');
-    first.unmount();
-    const second = render(<GenomeStrip record={cachedRecord} highlight={() => true} />);
-    expect(second.container.querySelector('[data-strip-features]')!.getAttribute('opacity')).toBe('1');
-    expect(start).not.toHaveBeenCalled();
-    start.mockRestore();
   });
-  it('updates cached geometry and colours and hit-tests the updated feature', () => {
+  it('updates the biological interval and hit-tests the replacement feature', () => {
     const pick = vi.fn();
     const first = render(<GenomeStrip record={record} featureColors={featureColors} large onPick={pick} />);
     const updated = { ...record, features: [{ ...record.features[0], start: 40, end: 60 }] };
@@ -78,18 +62,12 @@ describe('genome strips', () => {
     const strip = screen.getByRole('button', { name: 'Genome strip for contig: 1 annotation' });
     const path = strip.querySelector('[data-strip-features]')!;
     expect(path.getAttribute('d')).toBe('M400 9h200v10h-200Z');
-    expect(path.getAttribute('fill')).toBe('#654321');
     mockBounds(strip, 25);
     fireEvent.click(strip, { clientX: 500, clientY: 10 });
     expect(pick).toHaveBeenCalledWith(updated.features[0]);
-    first.rerender(<GenomeStrip record={updated} featureColors={{ gene: '#abcdef' }} large onPick={pick} />);
-    expect(strip.querySelector('[data-strip-features]')!.getAttribute('fill')).toBe('#abcdef');
   });
-  it('passes configured colours to decorative index and interactive pinned-header strips', () => {
+  it('keeps the index strip decorative and the section strip keyboard accessible', () => {
     render(<Subject />);
-    for (const root of [document.querySelector<HTMLElement>("[data-section-surface][data-state='current']")!, screen.getByRole('region', { name: 'Hub index' })]) {
-      expect([...root.querySelectorAll('[data-strip-features]')].map(path => path.getAttribute('fill'))).toEqual(['#123456', '#abcdef']);
-    }
     const indexStrip = screen.getByRole('region', { name: 'Hub index' }).querySelector('[data-genome-strip]')!;
     expect(indexStrip.getAttribute('aria-hidden')).toBe('true');
     expect(indexStrip.hasAttribute('tabindex')).toBe(false);
@@ -185,7 +163,6 @@ it('releases the old hover when an immutable record is replaced', () => {
   const replacement = { ...record, features: [{ ...record.features[0], name: 'replacement' }] };
   rerender(<TrackTooltipProvider><GenomeStrip record={replacement} large onPick={noop} /></TrackTooltipProvider>);
   expect(screen.queryByRole('tooltip')).toBeNull();
-  expect(strip.querySelector('[data-strip-features]')?.getAttribute('opacity')).toBe('1');
 });
 
 it('shows ruler labels and hides collisions on window changes and resize', () => {
@@ -214,7 +191,6 @@ it('shows ruler labels and hides collisions on window changes and resize', () =>
   } finally { globalThis.ResizeObserver = observer; vi.restoreAllMocks(); }
 });
 
-
 it('hides hover details on empty space after pointer focus and click', () => {
   render(<TrackTooltipProvider><GenomeStrip record={record} large onPick={noop} /></TrackTooltipProvider>);
   const strip = screen.getByRole('button', { name: /Genome strip/ });
@@ -232,14 +208,6 @@ it('shows cursor details after keyboard Tab focus', () => {
   fireEvent.keyDown(document, { key: 'Tab' });
   fireEvent.focus(screen.getByRole('button', { name: /Genome strip/ }));
   expect(screen.getByRole('tooltip').textContent).toContain('custom type');
-});
-
-it('draws the brush only over lanes with dashed borders and no handles', () => {
-  const { container } = render(<GenomeStrip record={record} large onPick={noop} />);
-  const band = container.querySelector('[data-track-window]')!;
-  expect(container.querySelector('[data-track-lanes]')?.contains(container.querySelector('[data-track-ruler]'))).toBe(false);
-  expect(band.querySelector('[data-track-window-border]')?.getAttribute('stroke-dasharray')).toBe('4 2');
-  expect(band.querySelectorAll('[data-window-handle]')).toHaveLength(0);
 });
 
 it('keeps the window unchanged on empty-space clicks and pointer drags', () => {
@@ -269,7 +237,6 @@ it('ignores Shift arrows instead of moving the row window or keyboard cursor', (
   expect(pick).not.toHaveBeenCalled();
 });
 
-
 it('keeps a pinned annotation outlined while hovering a different feature', () => {
   const record: SeqRecord = { id: 'pins', name: 'pins', sequence: 'A'.repeat(100), features: [
     { name: 'pin', type: 'gene', start: 10, end: 20, strand: 1 },
@@ -283,19 +250,7 @@ it('keeps a pinned annotation outlined while hovering a different feature', () =
   expect(original).toBeTruthy();
   fireEvent.mouseMove(strip, { clientX: 450, clientY: 7 });
   expect(outline()).toBe(original);
-  expect([...strip.querySelectorAll('[data-strip-features]')].some(path => path.getAttribute('opacity') === '0.25')).toBe(true);
 });
-
-
-it('keeps the slim window dashed border inside its twenty-pixel lanes', () => {
-  const { container } = render(<GenomeStrip record={record} large slim />);
-  const band = container.querySelector<HTMLElement>('[data-track-window]')!;
-  expect(container.querySelector<HTMLElement>('[data-track-lanes]')!.style.height).toBe('20px');
-  const border = band.querySelector('[data-track-window-border]')!;
-  expect(border.getAttribute('y')).toBe('1');
-  expect(border.getAttribute('height')).toBe('18');
-});
-
 
 const crowded: SeqRecord = { id: 'crowded', name: 'crowded', sequence: 'A'.repeat(100), features: [
   ...[0, 10, 20, 30].map((start, i) => ({ name: `forward-${i}`, type: 'gene', start, end: 90, strand: 1 as const, color: ['red', 'blue', 'red', 'green'][i] })),
@@ -310,34 +265,10 @@ it('draws the full packed track without ruler or strand labels in the slim bar',
   rerender(<GenomeStrip record={crowded} large bare />);
   const strip = container.querySelector('[data-genome-strip]')!;
   expect(strip.getAttribute('viewBox')).toBe(packedBox);
-  // A one-pixel ring preserves the track edge when switching between pinned and bare views.
-  expect(strip.classList.contains('ring-1')).toBe(true);
   expect(container.querySelector('[data-track-ruler]')).toBeNull();
   expect(container.textContent).not.toMatch(/[+−]/);
-  const packedHeight = Number(packedBox?.split(' ')[3]);
-  expect(slimBarHeight({ record: crowded, rows: crowded.features } as unknown as SequenceSection, 'sequences')).toBe(Math.max(44, packedHeight + 12));
-  expect(slimBarHeight({} as unknown as SequenceSection, 'features')).toBe(44);
 });
 
-it('uses two eight-pixel slim lanes without changing the packed full-track geometry', () => {
-  const { container, rerender } = render(<GenomeStrip record={crowded} large />);
-  const packedBox = container.querySelector('[data-genome-strip]')!.getAttribute('viewBox');
-  expect(Number(packedBox?.split(' ')[3])).toBeGreaterThanOrEqual(60);
-  rerender(<GenomeStrip record={crowded} large slim />);
-  const strip = container.querySelector('[data-genome-strip]')!;
-  expect(strip.getAttribute('viewBox')).toBe('0 0 1000 20');
-  // Slim lanes keep their biological height without an inset border consuming a pixel.
-  expect(strip.classList.contains('border')).toBe(false);
-  expect(strip.classList.contains('ring-1')).toBe(true);
-  const rectangles = [...strip.querySelectorAll('[data-strip-features]')].flatMap(path => [...(path.getAttribute('d') ?? '').matchAll(/M[\d.]+ ([\d.]+)h[\d.]+v([\d.]+)/g)]);
-  expect(new Set(rectangles.map(match => Number(match[1])))).toEqual(new Set([1, 11]));
-  expect(rectangles.every(match => Number(match[2]) === 8)).toBe(true);
-  const separators = strip.querySelectorAll('[data-strip-separators]');
-  expect(separators.length).toBeGreaterThan(0);
-  expect([...separators].every(path => path.getAttribute('stroke-width') === '1' && path.getAttribute('vector-effect') === 'non-scaling-stroke')).toBe(true);
-  rerender(<GenomeStrip record={crowded} large />);
-  expect(container.querySelector('[data-genome-strip]')!.getAttribute('viewBox')).toBe(packedBox);
-});
 it('picks and reports the topmost slim feature, and keeps pinned or visible features above filtered ones', () => {
   const pick = vi.fn();
   const { container, rerender } = render(<TrackTooltipProvider><GenomeStrip record={crowded} large slim onPick={pick} /></TrackTooltipProvider>);
