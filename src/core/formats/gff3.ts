@@ -587,7 +587,7 @@ export function parseGFF3(content: string): {
       }
       const parts = feature.segments!;
       const end = parts.reduce((max, part) => Math.max(max, part.end), 0);
-      if (!extendedRows.has(feature) && parts.length > 1
+      if (!extendedRows.has(feature) && feature.operator !== 'order' && parts.length > 1
           && parts.some(part => part.start === 0 && part.end < end)
           && parts.some(part => part.end === end && part.start > 0 && part.start < part.end)) {
         (notices[seqid] ??= []).push({

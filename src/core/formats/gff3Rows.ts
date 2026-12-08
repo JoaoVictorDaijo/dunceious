@@ -20,6 +20,7 @@
 
 import type { BioFeature, FeatureSegment, RemotePart } from '@/src/domain/bio/types';
 import { projectGffRange, type LocationRecord } from '@/src/domain/bio/featureParts';
+import { isOrderLocation } from '@/src/domain/bio/locationFlags';
 
 export function compareCoordinates(a: Pick<BioFeature, 'start' | 'end'>, b: Pick<BioFeature, 'start' | 'end'>): number {
   return a.start - b.start || a.end - b.end;
@@ -101,7 +102,7 @@ export function gffExportParts(
   // A row covering exactly one turn has a whole-record envelope (GFF3 1.26 columns 4-5). order()
   // leaves the join between parts uncertain (INSDC FT 11.4 §3.4.2.2), so its parts stay separate rows.
   const wholeTurn = feature.start === 0 && feature.end === landmark.length;
-  if (landmark.isCircular && feature.operator !== 'order' && (feature.start > feature.end || wholeTurn)) {
+  if (landmark.isCircular && !isOrderLocation(feature) && (feature.start > feature.end || wholeTurn)) {
     collapseOriginSeam(groups, landmark.length, feature.strand, phases, writtenOrder, remote);
   }
 

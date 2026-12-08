@@ -263,4 +263,10 @@ it('keeps the two rows of an order() feature that covers the whole circle', () =
   expect(byId(result.next[0], 'o')).toMatchObject({ operator: 'order', segments: [{ start: 8, end: 12 }, { start: 0, end: 8 }] });
   const exported = exportToGff3(result.next).text.split('\n').filter(line => line.includes('Name=o;'));
   expect(exported.map(line => line.split('\t').slice(3, 5).join('..'))).toEqual(['9..12', '1..8']);
+  // A feature saved before `operator` existed carries order() only in its location text.
+  const legacy = [{ ...result.next[0], features: result.next[0].features.map(f => f.metadata?.ID === 'o' ? { ...f, operator: undefined, locationString: 'order(9..12,1..8)' } : f) }];
+  expect(exportToGff3(legacy).text.split('\n').filter(line => line.includes('Name=o;'))).toHaveLength(2);
+  const response = handleBioMessage({ type: 'PARSE_ANNOTATIONS', filename: 'x.gff3', content: exportToGff3(result.next).text });
+  if (response.type !== 'ANNOTATIONS_SUCCESS') throw new Error(JSON.stringify(response));
+  expect(applyAnnotationsReply([record(true)], response).warnings).toEqual([]);
 });
