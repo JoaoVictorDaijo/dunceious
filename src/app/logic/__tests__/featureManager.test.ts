@@ -74,11 +74,21 @@ describe('removeFeature', () => {
     expect(next[0].features.map(f => f.name)).toEqual(['a']);
     expect(removedName).toBeUndefined();
   });
+  it('refuses to remove the source feature', () => {
+    const source = feat({ name: 'source', type: 'source' });
+    const recs = [rec({ id: 'r1', sequence: 'AAAAA', features: [source] })];
+    const { next, removedName } = removeFeature(recs, 'r1', 0);
+    expect(next[0].features).toEqual([source]);
+    expect(removedName).toBeUndefined();
+  });
 });
 
 describe('toggleRecordVisibility', () => {
   it.each([{ id: 'r1', visible: true }, { id: 'r1' }])('hides a shown record (%j)', input => {
     expect(toggleRecordVisibility([rec(input)], 'r1')[0].visible).toBe(false);
+  });
+  it('shows an explicitly hidden record', () => {
+    expect(toggleRecordVisibility([rec({ id: 'r1', visible: false })], 'r1')[0].visible).toBe(true);
   });
 });
 
