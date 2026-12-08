@@ -8,12 +8,16 @@
  * it under the terms of the GNU Affero General Public License as published by
  * the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
-import { readFileSync } from "node:fs";
-import react from "@vitejs/plugin-react";
-import path from "path";
-import { defineConfig } from "vite";
-export default defineConfig(() => {
-[72 more lines]
+ *
+ * Dunceious is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with Dunceious.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 /**
  * The vendored example files under examples/, shared by every test that reads
  * them. Paths are relative to examples/ and grouped the way the folder is: a
