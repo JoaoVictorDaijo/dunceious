@@ -50,9 +50,13 @@ try {
   SCU49845_CONTENT = '';
 }
 
-// ---------------------------------------------------------------------------
-// Parsing
-// ---------------------------------------------------------------------------
+let records: SeqRecord[];
+let record: SeqRecord;
+
+beforeAll(() => {
+  records = parseGenBank(SCU49845_CONTENT).records;
+  [record] = records;
+});
 
 describe('SCU49845.gb – record structure', () => {
   if (!SCU49845_CONTENT) {
@@ -62,15 +66,8 @@ describe('SCU49845.gb – record structure', () => {
     return;
   }
 
-  let record: SeqRecord;
-
-  beforeAll(() => {
-    const records = parseGenBank(SCU49845_CONTENT).records;
-    record = records[0];
-  });
-
   it('parses exactly one record', () => {
-    expect(parseGenBank(SCU49845_CONTENT).records).toHaveLength(1);
+    expect(records).toHaveLength(1);
   });
 
   it('sets the locus id to SCU49845', () => {
@@ -101,25 +98,7 @@ describe('SCU49845.gb – record structure', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Feature coordinates and strands
-// ---------------------------------------------------------------------------
-
 describe('SCU49845.gb – feature coordinates', () => {
-  let record: SeqRecord;
-
-  beforeAll(() => {
-    [record] = parseGenBank(SCU49845_CONTENT).records;
-  });
-
-  it('source feature spans the whole record [0, 5028)', () => {
-    const source = record.features.find(f => f.type === 'source');
-    expect(source).toBeDefined();
-    expect(source!.start).toBe(0);
-    expect(source!.end).toBe(5028);
-    expect(source!.strand).toBe(1);
-  });
-
   it('TCP1-beta CDS: partial location <1..206 → 0-based [0, 206)', () => {
     const cds = record.features.find(f => f.name === 'TCP1-beta');
     expect(cds).toBeDefined();
@@ -129,68 +108,56 @@ describe('SCU49845.gb – feature coordinates', () => {
     expect(cds!.strand).toBe(1);
   });
 
-  it('AXL2 gene: 687..3158 → 0-based [686, 3158)', () => {
-    const gene = record.features.find(f => f.type === 'gene' && f.name === 'AXL2');
-    expect(gene).toBeDefined();
-    expect(gene!.start).toBe(686);
-    expect(gene!.end).toBe(3158);
-    expect(gene!.strand).toBe(1);
-  });
-
-  it('AXL2 CDS: same coordinates and forward strand as the gene', () => {
-    // /product="Axl2p" is processed after /gene="AXL2" so name ends up as 'Axl2p'
-    const cds = record.features.find(f => f.type === 'CDS' && f.start === 686);
-    expect(cds).toBeDefined();
-    expect(cds!.start).toBe(686);
-    expect(cds!.end).toBe(3158);
-    expect(cds!.strand).toBe(1);
-  });
-
-  it('REV7 gene: complement(3300..4037) → strand -1, 0-based [3299, 4037)', () => {
-    const gene = record.features.find(f => f.type === 'gene' && f.name === 'REV7');
-    expect(gene).toBeDefined();
-    expect(gene!.start).toBe(3299);
-    expect(gene!.end).toBe(4037);
-    expect(gene!.strand).toBe(-1);
-  });
-
-  it('REV7 CDS: complement strand -1, same coordinates as the gene', () => {
-    // /product="Rev7p" is processed after /gene="REV7" so name ends up as 'Rev7p'
-    const cds = record.features.find(f => f.type === 'CDS' && f.start === 3299);
-    expect(cds).toBeDefined();
-    expect(cds!.start).toBe(3299);
-    expect(cds!.end).toBe(4037);
-    expect(cds!.strand).toBe(-1);
+  it.each([
+    ['source feature spans the whole record [0, 5028)', {
+      find: (f: BioFeature) => f.type === 'source',
+      start: 0, end: 5028, strand: 1,
+    }],
+    ['AXL2 gene: 687..3158 → 0-based [686, 3158)', {
+      find: (f: BioFeature) => f.type === 'gene' && f.name === 'AXL2',
+      start: 686, end: 3158, strand: 1,
+    }],
+    ['AXL2 CDS: same coordinates and forward strand as the gene', {
+      // /product="Axl2p" is processed after /gene="AXL2" so name ends up as 'Axl2p'
+      find: (f: BioFeature) => f.type === 'CDS' && f.start === 686,
+      start: 686, end: 3158, strand: 1,
+    }],
+    ['REV7 gene: complement(3300..4037) → strand -1, 0-based [3299, 4037)', {
+      find: (f: BioFeature) => f.type === 'gene' && f.name === 'REV7',
+      start: 3299, end: 4037, strand: -1,
+    }],
+    ['REV7 CDS: complement strand -1, same coordinates as the gene', {
+      // /product="Rev7p" is processed after /gene="REV7" so name ends up as 'Rev7p'
+      find: (f: BioFeature) => f.type === 'CDS' && f.start === 3299,
+      start: 3299, end: 4037, strand: -1,
+    }],
+  ] as const)('%s', (_title, { find, start, end, strand }) => {
+    const feature = record.features.find(find);
+    expect(feature).toBeDefined();
+    expect(feature!.start).toBe(start);
+    expect(feature!.end).toBe(end);
+    expect(feature!.strand).toBe(strand);
   });
 });
 
-// ---------------------------------------------------------------------------
-// Translation qualifiers (multi-line /translation values)
-// ---------------------------------------------------------------------------
-
 describe('SCU49845.gb – /translation qualifiers', () => {
-  let record: SeqRecord;
-
-  beforeAll(() => {
-    [record] = parseGenBank(SCU49845_CONTENT).records;
-  });
-
-  it('TCP1-beta CDS has a translation starting with SSIYN', () => {
-    const cds = record.features.find(f => f.name === 'TCP1-beta');
+  it.each([
+    ['TCP1-beta CDS has a translation starting with SSIYN', {
+      find: (f: BioFeature) => f.name === 'TCP1-beta',
+      prefix: /^SSIYN/,
+    }],
+    ['AXL2 CDS has a translation starting with MTQLQ (methionine start codon)', {
+      find: (f: BioFeature) => f.type === 'CDS' && f.start === 686,
+      prefix: /^MTQLQ/,
+    }],
+    ['REV7 CDS has a translation starting with MNRWV', {
+      find: (f: BioFeature) => f.type === 'CDS' && f.start === 3299,
+      prefix: /^MNRWV/,
+    }],
+  ] as const)('%s', (_title, { find, prefix }) => {
+    const cds = record.features.find(find);
     expect(cds!.metadata?.translation).toBeDefined();
-    expect(cds!.metadata?.translation).toMatch(/^SSIYN/);
-  });
-
-  it('AXL2 CDS has a translation starting with MTQLQ (methionine start codon)', () => {
-    const cds = record.features.find(f => f.type === 'CDS' && f.start === 686);
-    expect(cds!.metadata?.translation).toBeDefined();
-    expect(cds!.metadata?.translation).toMatch(/^MTQLQ/);
-  });
-
-  it('REV7 CDS has a translation starting with MNRWV', () => {
-    const cds = record.features.find(f => f.type === 'CDS' && f.start === 3299);
-    expect(cds!.metadata?.translation).toBeDefined();
-    expect(cds!.metadata?.translation).toMatch(/^MNRWV/);
+    expect(cds!.metadata?.translation).toMatch(prefix);
   });
 
   it('multi-line /translation values are joined without whitespace', () => {
@@ -208,12 +175,6 @@ describe('SCU49845.gb – /translation qualifiers', () => {
 // ---------------------------------------------------------------------------
 
 describe('SCU49845.gb – computed translation honours /codon_start', () => {
-  let record: SeqRecord;
-
-  beforeAll(() => {
-    [record] = parseGenBank(SCU49845_CONTENT).records;
-  });
-
   it('TCP1-beta CDS is annotated with the codon_start=3 trigger', () => {
     const cds = record.features.find(f => f.name === 'TCP1-beta');
     expect(cds!.metadata?.codon_start).toBe('3');
@@ -230,23 +191,17 @@ describe('SCU49845.gb – computed translation honours /codon_start', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Full pipeline: parse → processTransposition
-// ---------------------------------------------------------------------------
-
 describe('SCU49845.gb – parse → processTransposition pipeline', () => {
-  let original: SeqRecord;
   let transposed: SeqRecord;
 
   beforeAll(() => {
-    [original] = parseGenBank(SCU49845_CONTENT).records;
     // Use an identity alignment (alignedSequence = sequence, no gaps introduced)
-    const aligned = { ...original, alignedSequence: original.sequence };
+    const aligned = { ...record, alignedSequence: record.sequence };
     [transposed] = processTransposition([aligned]);
   });
 
   it('processTransposition preserves the number of features', () => {
-    expect(transposed.features).toHaveLength(original.features.length);
+    expect(transposed.features).toHaveLength(record.features.length);
   });
 
   it('feature strands are preserved through the pipeline', () => {
@@ -259,7 +214,7 @@ describe('SCU49845.gb – parse → processTransposition pipeline', () => {
   });
 
   it('transposed AXL2 start coordinate matches original (identity alignment has no gaps)', () => {
-    const origStart = original.features.find(f => f.name === 'AXL2' && f.type === 'gene')!.start;
+    const origStart = record.features.find(f => f.name === 'AXL2' && f.type === 'gene')!.start;
     const transStart = transposed.features.find(f => f.name === 'AXL2' && f.type === 'gene')!.start;
     expect(transStart).toBe(origStart);
   });
@@ -272,17 +227,7 @@ describe('SCU49845.gb – parse → processTransposition pipeline', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Search on parsed sequence
-// ---------------------------------------------------------------------------
-
 describe('SCU49845.gb – sequence search', () => {
-  let record: SeqRecord;
-
-  beforeAll(() => {
-    [record] = parseGenBank(SCU49845_CONTENT).records;
-  });
-
   it('finds the first 10 bases of the sequence at position 0', () => {
     const first10 = record.sequence.slice(0, 10); // 'GATCCTCCAT'
     const re = degenerateToRegex(first10);
@@ -297,23 +242,18 @@ describe('SCU49845.gb – sequence search', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// GenBank round-trip: parse → export → parse
-// ---------------------------------------------------------------------------
-
 describe('SCU49845.gb – GenBank round-trip', () => {
   it('preserves core record/feature data after export and re-import', () => {
-    const [original] = parseGenBank(SCU49845_CONTENT).records;
-    const exported = exportToGenBank([original]).text;
+    const exported = exportToGenBank([record]).text;
     const [roundTripped] = parseGenBank(exported).records;
 
     // Core record fields
-    expect(roundTripped.id).toBe(original.id);
-    expect(roundTripped.sequence).toBe(original.sequence);
-    expect(roundTripped.isCircular).toBe(original.isCircular);
+    expect(roundTripped.id).toBe(record.id);
+    expect(roundTripped.sequence).toBe(record.sequence);
+    expect(roundTripped.isCircular).toBe(record.isCircular);
 
     // Same number of features
-    expect(roundTripped.features).toHaveLength(original.features.length);
+    expect(roundTripped.features).toHaveLength(record.features.length);
 
     // Feature coordinates and strands are preserved
     const featureSortKey = (f: { type: string; start: number; end: number; strand: 1 | -1 }) =>
@@ -324,7 +264,7 @@ describe('SCU49845.gb – GenBank round-trip', () => {
         .map(f => ({ type: f.type, start: f.start, end: f.end, strand: f.strand }))
         .sort((a, b) => featureSortKey(a).localeCompare(featureSortKey(b)));
 
-    expect(projectCoords(roundTripped)).toEqual(projectCoords(original));
+    expect(projectCoords(roundTripped)).toEqual(projectCoords(record));
 
     // Translations are preserved (most complex multi-line qualifier)
     const translations = (record: SeqRecord) =>
@@ -333,35 +273,25 @@ describe('SCU49845.gb – GenBank round-trip', () => {
         .map(f => f?.metadata?.translation)
         .sort();
 
-    expect(translations(roundTripped)).toEqual(translations(original));
+    expect(translations(roundTripped)).toEqual(translations(record));
 
     // The exported DEFINITION is stamped with the Dunceious exporter marker
     expect(roundTripped.definition).toContain('Exported by Dunceious');
   });
 });
 
-// ---------------------------------------------------------------------------
-// GenBank export after user modifications
-// ---------------------------------------------------------------------------
-
 describe('SCU49845.gb – export after user modifications', () => {
-  let original: SeqRecord;
-
-  beforeAll(() => {
-    [original] = parseGenBank(SCU49845_CONTENT).records;
-  });
-
   it('reflects a sequence substitution in the exported ORIGIN section', () => {
     const TEN_T_SEQUENCE = 'TTTTTTTTTT'; // 10 T's replacing positions [0, 10)
     const modified: SeqRecord = {
-      ...original,
-      sequence: TEN_T_SEQUENCE + original.sequence.slice(10),
+      ...record,
+      sequence: TEN_T_SEQUENCE + record.sequence.slice(10),
     };
     const [result] = parseGenBank(exportToGenBank([modified]).text).records;
-    expect(result.sequence.length).toBe(original.sequence.length);
+    expect(result.sequence.length).toBe(record.sequence.length);
     expect(result.sequence.slice(0, 10)).toBe(TEN_T_SEQUENCE);
     // Remainder is unchanged
-    expect(result.sequence.slice(10)).toBe(original.sequence.slice(10));
+    expect(result.sequence.slice(10)).toBe(record.sequence.slice(10));
   });
 
   it('reflects a user-added feature in the exported FEATURES table', () => {
@@ -374,11 +304,11 @@ describe('SCU49845.gb – export after user modifications', () => {
       metadata: {},
     };
     const modified: SeqRecord = {
-      ...original,
-      features: [...original.features, newFeature],
+      ...record,
+      features: [...record.features, newFeature],
     };
     const [result] = parseGenBank(exportToGenBank([modified]).text).records;
-    expect(result.features).toHaveLength(original.features.length + 1);
+    expect(result.features).toHaveLength(record.features.length + 1);
     const found = result.features.find(f => f.type === 'misc_feature' && f.start === 100);
     expect(found).toBeDefined();
     expect(found!.end).toBe(200);
@@ -395,8 +325,8 @@ describe('SCU49845.gb – export after user modifications', () => {
       metadata: { note: 'TATA-box proximal region' },
     };
     const modified: SeqRecord = {
-      ...original,
-      features: [...original.features, newFeature],
+      ...record,
+      features: [...record.features, newFeature],
     };
     const [result] = parseGenBank(exportToGenBank([modified]).text).records;
     const found = result.features.find(f => f.type === 'regulatory' && f.start === 500);
@@ -405,10 +335,10 @@ describe('SCU49845.gb – export after user modifications', () => {
   });
 
   it('reflects a modified qualifier on an existing feature', () => {
-    const axl2Gene = original.features.find(f => f.type === 'gene' && f.name === 'AXL2')!;
+    const axl2Gene = record.features.find(f => f.type === 'gene' && f.name === 'AXL2')!;
     const modified: SeqRecord = {
-      ...original,
-      features: original.features.map(f =>
+      ...record,
+      features: record.features.map(f =>
         f === axl2Gene
           ? { ...f, metadata: { ...f.metadata, note: 'modified by user' } }
           : f
@@ -421,7 +351,7 @@ describe('SCU49845.gb – export after user modifications', () => {
   });
 
   it('reflects isCircular toggled to true in the LOCUS line and on re-parse', () => {
-    const modified: SeqRecord = { ...original, isCircular: true };
+    const modified: SeqRecord = { ...record, isCircular: true };
     const exported = exportToGenBank([modified]).text;
     expect(exported).toContain('circular');
     const [result] = parseGenBank(exported).records;
@@ -430,7 +360,7 @@ describe('SCU49845.gb – export after user modifications', () => {
 
   it('reflects a changed DEFINITION in the exported file', () => {
     const modified: SeqRecord = {
-      ...original,
+      ...record,
       definition: 'Custom user description.',
     };
     const [result] = parseGenBank(exportToGenBank([modified]).text).records;
@@ -439,7 +369,7 @@ describe('SCU49845.gb – export after user modifications', () => {
   });
 
   it('does not accumulate the Dunceious marker on repeated exports', () => {
-    const [once] = parseGenBank(exportToGenBank([original]).text).records;
+    const [once] = parseGenBank(exportToGenBank([record]).text).records;
     const [twice] = parseGenBank(exportToGenBank([once]).text).records;
     const markerCount = (twice.definition ?? '').split('Exported by Dunceious').length - 1;
     expect(markerCount).toBe(1);
