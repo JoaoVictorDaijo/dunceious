@@ -57,6 +57,29 @@ it.each(['hover', 'focus'])('pauses Undo expiry while the toast has %s', mode =>
   } finally { vi.useRealTimers(); }
 });
 
+it.each(['hover', 'focus'])('keeps Undo available when %s releases first', first => {
+  vi.useFakeTimers();
+  try {
+    render(<Subject />);
+    const deleteButton = screen.getByRole('button', { name: 'Delete' });
+    fireEvent.click(deleteButton);
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    act(() => undo.focus());
+    fireEvent.mouseEnter(undo);
+
+    const leave = () => fireEvent.mouseLeave(undo);
+    const blur = () => act(() => deleteButton.focus());
+    const [releaseFirst, releaseLast] = first === 'hover' ? [leave, blur] : [blur, leave];
+    releaseFirst();
+    act(() => vi.advanceTimersByTime(8000));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBe(undo);
+
+    releaseLast();
+    act(() => vi.advanceTimersByTime(8000));
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
 it('disables Undo while alignment is locked', () => {
   render(<UndoToast onUndo={() => {}} locked />);
   expect((screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement).disabled).toBe(true);
