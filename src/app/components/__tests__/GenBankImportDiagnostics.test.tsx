@@ -19,17 +19,24 @@
  * along with Dunceious.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { it, expect, vi } from 'vitest';
+import { afterEach, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@/src/app/testing/renderHarness';
 import { TrackTooltipProvider, useTrackTooltip } from '../hub/TrackTooltip';
 import type { BioFeature, SeqRecord } from '@/src/domain/bio/types';
 import { GenBankRefusalDialog, GenBankImportNotes } from '../GenBankImportDiagnostics';
 import type { ImportDiagnosticFile } from '@/src/app/logic/genbankImport';
 
+afterEach(() => vi.unstubAllGlobals());
+
+function clipboard() {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  return writeText;
+}
+
 const file = (filename: string, n: number): ImportDiagnosticFile => ({ filename, findings: Array.from({ length: n }, (_, i) => ({ tier: 'warning', code: 'invalid-frame', record: { name: 'R', index: 1 }, feature: { key: 'CDS', name: `feature${i + 1}` }, message: `problem${i + 1}` })) });
 it('lists all findings across concurrent files, focuses Close and copies all details', () => {
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  const writeText = clipboard();
   const close = vi.fn();
   const view = render(<GenBankRefusalDialog files={[file('a.gb', 22)]} onClose={close} />);
   expect(document.activeElement).toBe(screen.getByText('Close'));
@@ -44,8 +51,7 @@ it('lists all findings across concurrent files, focuses Close and copies all det
   expect(close).toHaveBeenCalledOnce();
 });
 it('exposes all seven notes on expansion and copy, clears, and hides with no notes', () => {
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  const writeText = clipboard();
   const clear = vi.fn();
   const view = render(<GenBankImportNotes files={[file('notes.gb', 7)]} onClear={clear} />);
   fireEvent.click(screen.getByText('7 import notes'));
@@ -76,8 +82,7 @@ it.each(['4', '2junk'])('shows the frame reason in the Hub instead of an amino-a
 });
 
 it.each(['refusal', 'notes'])('exposes selectable complete %s details after clipboard permission is denied', async kind => {
-  const writeText = vi.fn().mockRejectedValue(new DOMException('Write permission denied.', 'NotAllowedError'));
-  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  clipboard().mockRejectedValue(new DOMException('Write permission denied.', 'NotAllowedError'));
   const files = [file('denied.gb', 22)];
   if (kind === 'refusal') render(<GenBankRefusalDialog files={files} onClose={vi.fn()} />);
   else {

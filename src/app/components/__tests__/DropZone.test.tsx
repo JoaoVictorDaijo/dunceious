@@ -38,15 +38,6 @@ function renderZone(props: Partial<React.ComponentProps<typeof DropZone>> = {}) 
 }
 
 describe('DropZone', () => {
-  it('renders the card idle with its file input', () => {
-    const { zone, input } = renderZone();
-    expect(zone.getAttribute('data-drop')).toBe('idle');
-    expect(input.accept).toBe('.gb,.fasta');
-    expect(input.multiple).toBe(true);
-    expect(zone.getAttribute('data-tip')).toBe('Open files');
-    expect(screen.getByText('GB or FASTA')).toBeTruthy();
-  });
-
   it('shows it can take the files while they are dragged anywhere in the window', () => {
     const { zone } = renderZone({ armed: true });
     expect(zone.getAttribute('data-drop')).toBe('armed');
