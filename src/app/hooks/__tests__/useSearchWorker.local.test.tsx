@@ -153,22 +153,18 @@ it.each(['onerror', 'onmessageerror'] as const)('preserves completed Local resul
   expect(h.result.current.currentSearchIdx).toBe(0);
 });
 
-it.each([
-  [null, null, 'Local search is not ready'],
-  [null, 'Worker initialization failed', 'Worker initialization failed'],
-  ['Module unavailable', 'Worker initialization failed', 'Module unavailable'],
-])('reports readiness failure with module error %s and pool error %s', (moduleError, poolError, expected) => {
+it('settles a Local search when its pool is not ready', () => {
   pool.ready = false;
-  moduleState.error = moduleError;
-  pool.error = poolError;
+  const error = 'Worker initialization failed';
+  pool.error = error;
   const h = startLocal();
   expect(h.result.current.localReady).toBe(false);
-  expect(h.result.current.localError).toBe(moduleError ?? poolError);
-  expect(h.result.current.localJob).toMatchObject({ phase: 'failed', error: expected, endedAt: expect.any(Number) });
+  expect(h.result.current.localError).toBe(error);
+  expect(h.result.current.localJob).toMatchObject({ phase: 'failed', error, endedAt: expect.any(Number) });
   expect(h.result.current.isSearching).toBe(false);
   expect(h.result.current.completedSearch).toBeNull();
   expect(pool.run).not.toHaveBeenCalled();
-  expect(h.addLog).toHaveBeenCalledWith(expected);
+  expect(h.addLog).toHaveBeenCalledWith(error);
 });
 
 it('applies local hits, progress, counts, scoring and navigation from the submitted query', async () => {

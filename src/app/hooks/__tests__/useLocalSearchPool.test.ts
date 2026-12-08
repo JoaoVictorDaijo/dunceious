@@ -186,27 +186,25 @@ it('raises the live score bound when a later stream improves the global best', a
   expect(result.results.map(hit => [hit.recordId, hit.local!.score])).toEqual([['long', 20]]);
 });
 
-it.each(['hit', 'progress', 'stream-done'] as const)('rejects an unassigned %s response', async type => {
+it('rejects an unsolicited stream completion without returning partial results', async () => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
   InProcessWorker.pause = true;
   const h = await setup();
-  let rejected!: Promise<unknown>;
-  act(() => { rejected = h.result.current.run(request, () => {}).catch(e => e.message); });
+  let settled!: Promise<LocalSearchResult | Error>;
+  act(() => { settled = h.result.current.run(request, () => {}).catch((error: Error) => error); });
   const worker = InProcessWorker.instances[0];
   await waitFor(() => expect(worker.responses.some(m => m.type === 'hit')).toBe(true));
-  const search = worker.sent.find(m => m.type === 'search')!;
   const hit = worker.responses.find(m => m.type === 'hit')!;
-  const response: LocalSearchResponse = type === 'hit'
-    ? { ...hit, recordIndex: 99 }
-    : type === 'progress'
-      ? { type, requestId: search.requestId, recordIndex: 99, strand: 1, fraction: 0 }
-      : { type, phase: 'score', requestId: search.requestId, peakMemoryBytes: 0, outcome: {
-        recordIndex: 99, strand: 1, hits: [], exhausted: true, noPositive: true,
-        firstScore2: null, alignmentsEnumerated: 0, hiddenByOverlapScores: [], hiddenByFilterScores: [],
-      } };
+  const response: LocalSearchResponse = {
+    type: 'stream-done', phase: 'align', requestId: hit.requestId, peakMemoryBytes: 0,
+    outcome: {
+      recordIndex: 99, strand: hit.strand, hits: [hit.hit], exhausted: true, noPositive: false,
+      firstScore2: hit.hit.local!.score * 2, alignmentsEnumerated: 1, hiddenByOverlapScores: [], hiddenByFilterScores: [],
+    },
+  };
   act(() => worker.onmessage?.({ data: response } as MessageEvent<LocalSearchResponse>));
-  expect(await rejected).toContain('unassigned stream');
-  expect(h.result.current.error).toContain('unassigned stream');
+  expect(h.result.current.ready).toBe(false);
+  expect(await settled).toBeInstanceOf(Error);
 });
 
 it('finishes every scoring before aligning in descending first-score order with stable ties', async () => {

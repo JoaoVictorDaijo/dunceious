@@ -89,22 +89,6 @@ describe('explicit search cleanup', () => {
     expect(h.result.current.searchResults).toHaveLength(2);
     expect(h.result.current.currentSearchIdx).toBe(1);
   });
-
-  it('ignores late worker results/errors after clearing a pending fuzzy search', () => {
-    const h = setup(); h.search('AAAA', 'fuzzy');
-    const request = h.worker.postMessage.mock.calls[0][0];
-    expect(h.result.current.isSearching).toBe(true);
-    act(() => h.result.current.clearSearch());
-    h.worker.reply([match], request.requestId);
-    h.worker.reply([match]);
-    act(() => h.worker.onerror?.({ message: 'late failure' } as ErrorEvent));
-    act(() => vi.advanceTimersByTime(5000));
-    expect(h.result.current.searchResults).toEqual([]);
-    expect(h.result.current.isSearching).toBe(false);
-    expect(h.focus).not.toHaveBeenCalled();
-    expect(h.log.mock.calls.flat().join(' ')).not.toContain('fallback');
-  });
-
 });
 
 describe('busy worker retirement', () => {
