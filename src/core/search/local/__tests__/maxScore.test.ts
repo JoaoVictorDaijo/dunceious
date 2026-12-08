@@ -21,7 +21,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, expect, it } from 'vitest';
 import { instantiateLocalEngine, type LocalEngine } from '../engine';
-import { encodeResidues, loadScoring } from '../scoring';
+import { encodeResidues, loadScoring, type LocalScoring } from '../scoring';
 import { gotoh, oracleMatrix } from './oracle/gotoh';
 
 const engines = {} as Record<LocalEngine['scoreKernel'], LocalEngine>;
@@ -31,6 +31,11 @@ beforeAll(async () => {
   engines.scalar = await instantiateLocalEngine(module);
   engines['ssw-simd'] = await instantiateLocalEngine(module, { scoreModule });
 });
+function codes(sequence: string, scoring: LocalScoring) {
+  const result = encodeResidues(sequence, scoring);
+  if (!('codes' in result)) throw new Error('Invalid synthetic residue');
+  return result.codes;
+}
 const kernels = ['scalar', 'ssw-simd'] as const;
 it('selects the SSW kernel only when the score module is supplied', () => {
   for (const kernel of kernels) expect(engines[kernel].scoreKernel).toBe(kernel);
@@ -39,11 +44,6 @@ it.each(kernels.flatMap(kernel => (['EDNAFULL', 'EBLOSUM62'] as const).map(matri
   '%s matches Gotoh and the first matcher score for %s', (kernel, matrix) => {
   const engine = engines[kernel];
   const scoring = loadScoring(matrix);
-  const codes = (s: string) => {
-    const result = encodeResidues(s, scoring);
-    if (!('codes' in result)) throw new Error('Invalid synthetic residue');
-    return result.codes;
-  };
   let seed = 0x6a09e667;
   const alphabet = matrix === 'EDNAFULL' ? 'ACGTUSWRYKMBVHDN' : scoring.symbols;
   const sequence = (length: number) => Array.from({ length }, () => {
@@ -56,9 +56,9 @@ it.each(kernels.flatMap(kernel => (['EDNAFULL', 'EBLOSUM62'] as const).map(matri
     ...Array.from({ length: 100 }, (_, i) => [sequence(1 + i % 43), sequence(1 + i % 67)])];
   for (const [query, record] of pairs) {
     const progress: number[] = [];
-    const score2 = engine.maxScore(codes(query), codes(record), scoring, p => progress.push(p));
+    const score2 = engine.maxScore(codes(query, scoring), codes(record, scoring), scoring, p => progress.push(p));
     expect(score2, `${query}/${record}`).toBe(gotoh(query, record, oracleMatrix(matrix)) * 2);
-    const iterator = engine.enumerate(codes(query), codes(record), scoring);
+    const iterator = engine.enumerate(codes(query, scoring), codes(record, scoring), scoring);
     try { expect(score2).toBe(iterator.next().value?.score2 ?? 0); }
     finally { iterator.return?.(); }
     expect(progress[0]).toBe(0);
@@ -97,15 +97,10 @@ it.each(['EDNAFULL', 'EBLOSUM62'] as const)('the SSW kernel equals the scalar ke
     const x = random();
     return x < 0.05 ? '' : x < 0.1 ? c + sequence(1 + Math.floor(random() * 6)) : x < 0.25 ? sequence(1) : c;
   }).join('');
-  const codes = (s: string) => {
-    const result = encodeResidues(s, scoring);
-    if (!('codes' in result)) throw new Error('Invalid synthetic residue');
-    return result.codes;
-  };
   for (let i = 0; i < 300; i++) {
     const query = sequence(1 + Math.floor(random() * 300));
     const record = sequence(Math.floor(random() * 500)) + mutate(query) + sequence(Math.floor(random() * 500));
-    expect(engines['ssw-simd'].maxScore(codes(query), codes(record), scoring), `${query}/${record}`)
-      .toBe(engines.scalar.maxScore(codes(query), codes(record), scoring));
+    expect(engines['ssw-simd'].maxScore(codes(query, scoring), codes(record, scoring), scoring), `${query}/${record}`)
+      .toBe(engines.scalar.maxScore(codes(query, scoring), codes(record, scoring), scoring));
   }
 });

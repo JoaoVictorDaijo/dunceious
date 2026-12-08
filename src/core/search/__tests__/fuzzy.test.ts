@@ -78,31 +78,14 @@ describe('maxEditsForIdentity', () => {
 });
 
 describe('findApproximateMatches', () => {
-  it('reports a substitution as one edit over the query-length span', () => {
-    expect(findApproximateMatches('ACGTACGTAC', 'TTTTACGTTCGTACTTTT', 1, nucleotide))
-      .toEqual([{ start: 4, end: 14, edits: 1 }]);
-  });
-
-  it('spans an inserted base in the text', () => {
-    expect(findApproximateMatches('ACGTACGTAC', 'TTTTACGTAGCGTACTTTT', 1, nucleotide))
-      .toEqual([{ start: 4, end: 15, edits: 1 }]);
-  });
-
-  it('spans a base deleted from the text', () => {
-    expect(findApproximateMatches('ACGTACGTAC', 'TTTTACGTCGTACTTTT', 1, nucleotide))
-      .toEqual([{ start: 4, end: 13, edits: 1 }]);
-  });
-
-  it('keeps an edge substitution inside a query-length span', () => {
-    // 'CGTACGTAC' (one deletion) is equally close; the query-length span wins.
-    expect(findApproximateMatches('ACGTACGTAC', 'GGTCGTACGTACGG', 1, nucleotide))
-      .toEqual([{ start: 2, end: 12, edits: 1 }]);
-  });
-
-  it('keeps a substitution on the last base inside a query-length span', () => {
-    // 'ACGTACGTA' (one deletion) is equally close; the query-length span wins.
-    expect(findApproximateMatches('ACGTACGTAC', 'GGACGTACGTAGGG', 1, nucleotide))
-      .toEqual([{ start: 2, end: 12, edits: 1 }]);
+  it.each([
+    ['internal substitution', 'TTTTACGTTCGTACTTTT', 4, 14],
+    ['insertion', 'TTTTACGTAGCGTACTTTT', 4, 15],
+    ['deletion', 'TTTTACGTCGTACTTTT', 4, 13],
+    ['first-base substitution', 'GGTCGTACGTACGG', 2, 12],
+    ['last-base substitution', 'GGACGTACGTAGGG', 2, 12],
+  ])('reports the selected span for %s', (_edit, text, start, end) => {
+    expect(findApproximateMatches('ACGTACGTAC', text, 1, nucleotide)).toEqual([{ start, end, edits: 1 }]);
   });
 
   it('drops a match that needs more edits than allowed', () => {
