@@ -27,6 +27,12 @@ import { useFeatureManager } from '@/src/app/hooks/useFeatureManager';
 import type { SeqRecord } from '@/src/domain/bio/types';
 import UndoToast from '../UndoToast';
 
+function Subject() {
+  const [records, setRecords] = useState<SeqRecord[]>([{ id: 'r', name: 'r', sequence: 'AAAA', features: [{ name: 'a', type: 'gene', start: 0, end: 2, strand: 1 }] }]);
+  const manager = useFeatureManager(records, setRecords, null, () => {});
+  return <><button onClick={() => manager.removeFeature('r', 0)}>Delete</button>{manager.undoAvailable && <UndoToast onUndo={manager.undoDelete} onPause={manager.setUndoPaused} />}</>;
+}
+
 it('mounts an empty live region before announcing the deletion', () => {
   vi.useFakeTimers();
   try {
@@ -40,11 +46,6 @@ it('mounts an empty live region before announcing the deletion', () => {
 it.each(['hover', 'focus'])('pauses Undo expiry while the toast has %s', mode => {
   vi.useFakeTimers();
   try {
-    function Subject() {
-      const [records, setRecords] = useState<SeqRecord[]>([{ id: 'r', name: 'r', sequence: 'AAAA', features: [{ name: 'a', type: 'gene', start: 0, end: 2, strand: 1 }] }]);
-      const manager = useFeatureManager(records, setRecords, null, () => {});
-      return <><button onClick={() => manager.removeFeature('r', 0)}>Delete</button>{manager.undoAvailable && <UndoToast onUndo={manager.undoDelete} onPause={manager.setUndoPaused} />}</>;
-    }
     render(<Subject />); fireEvent.click(screen.getByText('Delete'));
     const undo = screen.getByRole('button', { name: 'Undo' });
     if (mode === 'hover') fireEvent.mouseEnter(document.querySelector('[data-undo-toast]')!); else fireEvent.focus(undo);
