@@ -43,13 +43,18 @@ describe('featureSequenceViews against the INSDC conformance oracle', () => {
   });
 
   it.each(['J4', 'J5'])('%s: nested evaluation order does not turn the region into a wrap', label => {
-    expect(views(label)).toMatchObject({ featureLength: 4, regionStart: 0, regionEnd: 6, regionLength: 6 });
-    expect(upper(views(label).region)).toBe('TGTTAC');
+    const view = views(label);
+    expect(view).toMatchObject({ featureLength: 4, regionStart: 0, regionEnd: 6, regionLength: 6 });
+    expect(upper(view.region)).toBe('TGTTAC');
   });
 
-  it('W2: nested orientation retains the written origin-crossing region', () => {
-    expect(views('W2')).toMatchObject({ regionStart: 114, regionEnd: 5, regionLength: 11 });
-    expect(upper(views('W2').region)).toBe(oracle.W1);
+  it.each([
+    { label: 'W1', bounds: { regionStart: 114, regionEnd: 5, regionLength: 11, featureLength: 11, intervals: 2 } },
+    { label: 'W2', bounds: { regionStart: 114, regionEnd: 5, regionLength: 11 } },
+  ])('$label retains the written origin-crossing region', ({ label, bounds }) => {
+    const view = views(label);
+    expect(view).toMatchObject(bounds);
+    expect(upper(view.region)).toBe(oracle.W1);
   });
 
   it('O1: an order() location has no feature sequence, only its region', () => {
@@ -67,11 +72,6 @@ describe('featureSequenceViews against the INSDC conformance oracle', () => {
     expect(views('J1').partial).toBe(false);
   });
 
-  it('W1: the region crosses the origin, record bases 115..120 then 1..5', () => {
-    expect(views('W1')).toMatchObject({ regionStart: 114, regionEnd: 5, regionLength: 11, featureLength: 11, intervals: 2 });
-    expect(upper(views('W1').region)).toBe(oracle.W1);
-  });
-
   it('J2: the region stays forward-strand record bases 1..30, gap included', () => {
     const j2 = views('J2');
     expect(j2).toMatchObject({ featureLength: 20, regionLength: 30, regionStart: 0, regionEnd: 30 });
@@ -80,36 +80,36 @@ describe('featureSequenceViews against the INSDC conformance oracle', () => {
 });
 
 describe('featureSequenceViews on hand-derived cases', () => {
-  const rec = (sequence: string, moleculeType?: SeqRecord['moleculeType']): SeqRecord =>
-    ({ id: 'r', name: 'r', sequence, moleculeType, features: [] });
-  const feat = (f: Partial<BioFeature>): BioFeature => ({ type: 'misc_feature', name: 'f', start: 0, end: 0, strand: 1, ...f });
+  const view = (sequence: string, feature: Partial<BioFeature>, moleculeType?: SeqRecord['moleculeType']) => {
+    const record: SeqRecord = { id: 'r', name: 'r', sequence, moleculeType, features: [] };
+    return featureSequenceViews(record, { type: 'misc_feature', name: 'f', start: 0, end: 0, strand: 1, ...feature });
+  };
 
   it('reverse-complements a single-interval complement() feature', () => {
     // complement(2..5) on AACCGGTTAC: bases ACCG, reverse complement CGGT.
-    const v = featureSequenceViews(rec('AACCGGTTAC'), feat({ start: 1, end: 5, strand: -1, locationString: 'complement(2..5)' }));
+    const v = view('AACCGGTTAC', { start: 1, end: 5, strand: -1, locationString: 'complement(2..5)' });
     expect(v).toMatchObject({ feature: 'CGGT', region: 'ACCG', featureLength: 4, regionLength: 4, intervals: 1 });
   });
 
   it('writes U for a reverse feature on an RNA record', () => {
     // complement(1..4) on AACG(U): AACG reverse-complemented in RNA is CGUU.
-    expect(featureSequenceViews(rec('AACGU', 'rna'), feat({ start: 0, end: 4, strand: -1 })).feature).toBe('CGUU');
+    expect(view('AACGU', { start: 0, end: 4, strand: -1 }, 'rna').feature).toBe('CGUU');
   });
 
   it("joins a protein record's intervals without orienting them", () => {
-    const v = featureSequenceViews(rec('MKVLATGQW', 'protein'),
-      feat({ start: 1, end: 8, strand: -1, segments: [{ start: 1, end: 3 }, { start: 5, end: 8 }] }));
+    const v = view('MKVLATGQW', { start: 1, end: 8, strand: -1, segments: [{ start: 1, end: 3 }, { start: 5, end: 8 }] }, 'protein');
     expect(v).toMatchObject({ feature: 'KVTGQ', region: 'KVLATGQ', featureLength: 5, regionLength: 7 });
   });
 
   it('gives an empty feature sequence for an empty interval', () => {
-    expect(featureSequenceViews(rec('ACGT'), feat({ start: 2, end: 2 }))).toMatchObject({ feature: '', region: '', featureLength: 0 });
+    expect(view('ACGT', { start: 2, end: 2 })).toMatchObject({ feature: '', region: '', featureLength: 0 });
   });
 
   it('extracts a 300 kb reverse interval of a mixed-strand join', () => {
     // join(complement(1..300000),300001) on A×300000 then C: rc gives T×300000, then C.
     const sequence = 'A'.repeat(300000) + 'C';
-    const v = featureSequenceViews(rec(sequence), feat({ start: 0, end: 300001, strand: 1,
-      segments: [{ start: 0, end: 300000, strand: -1 }, { start: 300000, end: 300001, strand: 1 }] }));
+    const v = view(sequence, { start: 0, end: 300001, strand: 1,
+      segments: [{ start: 0, end: 300000, strand: -1 }, { start: 300000, end: 300001, strand: 1 }] });
     expect(v.feature).toBe('T'.repeat(300000) + 'C');
   });
 });

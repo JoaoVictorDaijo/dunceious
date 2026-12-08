@@ -32,6 +32,7 @@ const r = (id: string, features: BioFeature[], organism = 'virus', patch: Partia
 });
 const filters = (patch: Partial<HubFilters> = {}): HubFilters => ({ query: '', types: new Set(), strand: 'all', sequenceQuery: '', needsAttention: false, ...patch });
 const groups = (records: SeqRecord[], patch: Partial<HubFilters> = {}, onlyProblems = false) => buildFeatureGroups(records, filters(patch), onlyProblems);
+const comparisonRecords = (thirdLength: number) => [r('a', [f()]), r('b', [f()]), r('c', [f('S', 'CDS', thirdLength)])];
 const states = (records: SeqRecord[]) => groups(records)[0].cells.map(c => [c.recordId, c.state]);
 
 describe('feature comparison', () => {
@@ -64,8 +65,7 @@ describe('feature comparison', () => {
   });
 
   it('refreshes comparison for sequence pool changes and immutable annotation edits', () => {
-    const records = [r('a', [f()]), r('b', [f()]), r('c', [f('S', 'CDS', 104)])]
-      .map(record => ({ ...record, fileDetails: { organism: 'virus' } }));
+    const records = comparisonRecords(104).map(record => ({ ...record, fileDetails: { organism: 'virus' } }));
     expect(groups(records)[0].counts).toMatchObject({ odd: 1, pool: 3 });
     expect(groups(records, { onlyIds: new Set(['c']) })[0].counts).toMatchObject({ odd: 0, pool: 1 });
     expect(groups(records, { sequenceQuery: 'a' })[0].counts).toMatchObject({ odd: 0, pool: 1 });
@@ -76,7 +76,7 @@ describe('feature comparison', () => {
   });
 
   it('does not expose mutable cached comparison containers', () => {
-    const records = [r('a', [f()]), r('b', [f()]), r('c', [f('S', 'CDS', 104)])];
+    const records = comparisonRecords(104);
     const first = groups(records)[0];
     first.cells[0].state = 'missing';
     first.cells.pop();
@@ -117,8 +117,8 @@ describe('feature comparison', () => {
     expect(states(records)).toEqual([['a', 'present'], ['b', 'present'], ['c', 'odd']]);
   });
   it('uses a strict greater-than-three-percent threshold', () => {
-    expect(states([r('a', [f()]), r('b', [f()]), r('c', [f('S', 'CDS', 103)])])).toEqual([['a', 'present'], ['b', 'present'], ['c', 'present']]);
-    expect(states([r('a', [f()]), r('b', [f()]), r('c', [f('S', 'CDS', 104)])])).toEqual([['a', 'present'], ['b', 'present'], ['c', 'odd']]);
+    expect(states(comparisonRecords(103))).toEqual([['a', 'present'], ['b', 'present'], ['c', 'present']]);
+    expect(states(comparisonRecords(104))).toEqual([['a', 'present'], ['b', 'present'], ['c', 'odd']]);
   });
   it('does not call absent partial or unannotated sequences missing', () => {
     const records = [r('a', [f('ORF4b')]), r('b', [f('other')], 'virus', { definition: 'partial genome' }), r('c', [f('other')]), r('d', [])];
@@ -190,7 +190,6 @@ describe('feature comparison', () => {
   });
 });
 
-
 it('keeps unchanged circular start edits at 200 bases without biological outliers', () => {
   const feature = { ...f(), start: 900, end: 100 };
   const records = ['a', 'b', 'c'].map(id => r(id, [feature], 'virus', { isCircular: true }));
@@ -199,7 +198,6 @@ it('keeps unchanged circular start edits at 200 bases without biological outlier
   expect(states(records)).toEqual([['a', 'present'], ['b', 'present'], ['c', 'present']]);
   expect(featureLength(1000, edited.start, edited.end, edited.segments)).toBe(200);
 });
-
 
 it('uses the first biological start for joined feature medians and does not flag equivalent contiguous lengths', () => {
   const circular = createOriginCrossingRecord();

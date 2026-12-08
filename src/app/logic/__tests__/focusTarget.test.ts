@@ -18,33 +18,32 @@
  * along with Dunceious.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { trackFocusTarget } from '../focusTarget';
 import { describe, it, expect } from 'vitest';
 import type { SeqRecord, BioFeature } from '@/src/domain/bio/types';
-import { featureFocusTarget, isFocusedSelection } from '../focusTarget';
+import { featureFocusTarget, isFocusedSelection, trackFocusTarget } from '../focusTarget';
 
 const targetFor = (r: SeqRecord, feature: BioFeature) => featureFocusTarget({ ...r, features: [feature] }, feature);
 
 const record = (over: Partial<SeqRecord>): SeqRecord =>
   ({ id: 'r', name: 'r', sequence: 'ACGTACGT', features: [], ...over }) as SeqRecord;
 
-describe('featureFocusTarget', () => {
-  it('targets every part of an aligned joined feature, with its biological length', () => {
-    const r = record({ alignedSequence: '--A-CG--TA-C--GT--' });
-    const target = targetFor(r, { type: 'gene', name: 'joined', start: 0, end: 8, strand: 1,
-      segments: [{ start: 0, end: 3 }, { start: 4, end: 8 }] });
-    expect(target).toEqual({ recordId: 'r', featureIndex: 0, start: 2, end: 16, label: 'joined', length: 7, lengthText: '7 bp' });
-  });
-
-  it('keeps raw coordinates on an unaligned record', () => {
-    const target = targetFor(record({}), { type: 'gene', name: 'g', start: 2, end: 6, strand: 1 });
-    expect(target).toEqual({ recordId: 'r', featureIndex: 0, start: 2, end: 6, label: 'g', length: 4, lengthText: '4 bp' });
-  });
-
-  it('keeps the wrap order of a feature crossing the origin', () => {
-    const target = targetFor(record({ isCircular: true }), { type: 'gene', name: 'ori', start: 6, end: 2, strand: 1 });
-    expect(target).toEqual({ recordId: 'r', featureIndex: 0, start: 6, end: 2, label: 'ori', length: 4, lengthText: '4 bp' });
-  });
+it.each<{
+  label: string;
+  recordOverrides: Partial<SeqRecord>;
+  feature: BioFeature;
+  expected: ReturnType<typeof featureFocusTarget>;
+}>([
+  { label: 'aligned join', recordOverrides: { alignedSequence: '--A-CG--TA-C--GT--' },
+    feature: { type: 'gene', name: 'joined', start: 0, end: 8, strand: 1, segments: [{ start: 0, end: 3 }, { start: 4, end: 8 }] },
+    expected: { recordId: 'r', featureIndex: 0, start: 2, end: 16, label: 'joined', length: 7, lengthText: '7 bp' } },
+  { label: 'unaligned feature', recordOverrides: {},
+    feature: { type: 'gene', name: 'g', start: 2, end: 6, strand: 1 },
+    expected: { recordId: 'r', featureIndex: 0, start: 2, end: 6, label: 'g', length: 4, lengthText: '4 bp' } },
+  { label: 'origin crossing', recordOverrides: { isCircular: true },
+    feature: { type: 'gene', name: 'ori', start: 6, end: 2, strand: 1 },
+    expected: { recordId: 'r', featureIndex: 0, start: 6, end: 2, label: 'ori', length: 4, lengthText: '4 bp' } },
+])('focuses an $label', ({ recordOverrides, feature, expected }) => {
+  expect(targetFor(record(recordOverrides), feature)).toEqual(expected);
 });
 
 describe('isFocusedSelection', () => {
@@ -69,7 +68,6 @@ it('carries the source feature index even when features share a span', () => {
   expect(featureFocusTarget(record({ features: [gene, cds] }), cds)).toMatchObject({ featureIndex: 1, start: 2, end: 6 });
 });
 
-
 it('focuses authoritative joined segments beyond a stale envelope', () => {
   const feature: BioFeature = { type: 'gene', name: 'extended', start: 100, end: 200, strand: 1,
     segments: [{ start: 100, end: 130 }, { start: 180, end: 900 }] };
@@ -90,7 +88,6 @@ it('keeps the circular envelope of edited high and low segment groups', () => {
   expect(targetFor(record({ sequence: 'A'.repeat(100), isCircular: true }), feature))
     .toMatchObject({ start: 70, end: 30 });
 });
-
 
 it('focuses placed track bounds in aligned coordinates and refuses entirely unplaced tracks', () => {
   const track = { id: 'q', name: 'q', data: [{ start: 0, end: 1, value: 2 }] };
