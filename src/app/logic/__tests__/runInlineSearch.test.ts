@@ -38,23 +38,15 @@ describe('runInlineSearch — guards', () => {
   });
 });
 
-describe('runInlineSearch — exact mode (delegates to runExactSearch)', () => {
-  it('finds a forward match with pinned coordinates', () => {
+describe('runInlineSearch — exact mode', () => {
+  it.each([
+    ['fwd', { cigar: '3=', start: 2, end: 5, sequence: 'ACG', recordId: 'r1', strand: 1, segments: [{ start: 2, end: 5 }] }],
+    ['rev', { cigar: '3=', start: 3, end: 6, sequence: 'ACG', recordId: 'r1', strand: -1, segments: [{ start: 3, end: 6 }] }],
+  ] as const)('reports the %s exact match in forward coordinates', (strand, hit) => {
     expect(runInlineSearch(req({
       searchQuery: 'ACG', records: [{ id: 'r1', sequence: 'TTACGTT' }],
-      mode: 'exact', options: { minIdentity: 80, strand: 'fwd', maxResults: 100 },
-    }))).toEqual([
-      { cigar: '3=', start: 2, end: 5, sequence: 'ACG', recordId: 'r1', strand: 1, segments: [{ start: 2, end: 5 }] },
-    ]);
-  });
-
-  it('remaps a reverse exact match onto forward coordinates', () => {
-    expect(runInlineSearch(req({
-      searchQuery: 'ACG', records: [{ id: 'r1', sequence: 'TTACGTT' }],
-      mode: 'exact', options: { minIdentity: 80, strand: 'rev', maxResults: 100 },
-    }))).toEqual([
-      { cigar: '3=', start: 3, end: 6, sequence: 'ACG', recordId: 'r1', strand: -1, segments: [{ start: 3, end: 6 }] },
-    ]);
+      mode: 'exact', options: { minIdentity: 80, strand, maxResults: 100 },
+    }))).toEqual([hit]);
   });
 
   it('sorts by start then recordId and applies maxResults', () => {
@@ -78,8 +70,6 @@ describe('runInlineSearch — exact mode (delegates to runExactSearch)', () => {
   });
 
   it('scans alignedSequence when present, splitting segments across a gap', () => {
-    // executeSearchInline derives seq from alignedSequence via typeof-guard; the
-    // IUPAC regex for 'ACG' matches the gapped run 'A-CG' → segments split.
     const out = runInlineSearch(req({
       searchQuery: 'ACG', records: [{ id: 'r1', sequence: 'AAA', alignedSequence: 'A-CGTT' }],
       mode: 'exact', options: { minIdentity: 80, strand: 'fwd', maxResults: 100 },
@@ -117,7 +107,6 @@ describe('runInlineSearch — fuzzy mode', () => {
       searchQuery: 'ACGT', records: [{ id: 'r1', sequence: 'ACGT', alignedSequence: '----' }],
       mode: 'fuzzy', options: { minIdentity: 80, strand: 'both', maxResults: 100 },
     }));
-    expect(Array.isArray(out)).toBe(true);
     expect(out).toEqual([]);
   });
 });
