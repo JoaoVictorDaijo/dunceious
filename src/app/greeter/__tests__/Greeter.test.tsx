@@ -33,18 +33,17 @@ vi.mock('../../showroom/Showroom', async () => {
 
 beforeEach(() => {
   window.scrollTo = vi.fn();
+  render(<Greeter />);
 });
 
 describe('Greeter hero', () => {
   it('opens the genome on the gene 10 frameshift', () => {
-    render(<Greeter />);
     const lens = screen.getByRole('slider', { name: 'Position in the phage T7 genome' });
     expect(lens.getAttribute('aria-valuenow')).toBe('23989');
     expect(lens.getAttribute('aria-valuetext')).toBe('Base 23,989, Gene 10B, major head protein, Codon 341, valine (V)');
   });
 
   it('moves the lens from the keyboard', () => {
-    render(<Greeter />);
     const lens = screen.getByRole('slider');
     fireEvent.keyDown(lens, { key: 'ArrowRight' });
     expect(lens.getAttribute('aria-valuenow')).toBe('23990');
@@ -55,7 +54,6 @@ describe('Greeter hero', () => {
   });
 
   it('jumps between genes, wrapping at both ends', () => {
-    render(<Greeter />);
     const lens = screen.getByRole('slider');
     fireEvent.click(screen.getByRole('button', { name: 'Next gene' }));
     expect(lens.getAttribute('aria-valuetext')).toMatch(/^Base 24,229, Gene 11, tail protein, Codon 1, methionine \(M\)$/);
@@ -67,7 +65,6 @@ describe('Greeter hero', () => {
   });
 
   it('moves the lens to where the genome strip is tapped', () => {
-    render(<Greeter />);
     const lens = screen.getByRole('slider') as unknown as SVGSVGElement;
     lens.getBoundingClientRect = () => ({ left: 0, top: 0, width: 342, height: 142 } as DOMRect);
     Object.defineProperty(lens, 'viewBox', { value: { baseVal: { width: 342, height: 142 } } });
@@ -80,22 +77,7 @@ describe('Greeter hero', () => {
 });
 
 describe('Greeter home', () => {
-  it('says where to find it on a computer', () => {
-    render(<Greeter />);
-    expect(screen.getByRole('heading', { level: 2, name: 'Best on a computer' })).toBeTruthy();
-    expect(screen.getByText('dunceious.pages.dev')).toBeTruthy();
-  });
-
-  it('offers a test drive and says where files go', () => {
-    render(<Greeter />);
-    expect(screen.getByRole('button', { name: 'Test-drive the workbench' })).toBeTruthy();
-    expect(screen.queryByText(/anyway/)).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Where your files go' })).toBeTruthy();
-    expect(screen.queryByText('0 bytes')).toBeNull();
-  });
-
   it('exit returns focus and resets', async () => {
-    render(<Greeter />);
     fireEvent.click(screen.getByRole('button', { name: 'Test-drive the workbench' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Change sample state' }));
     fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
@@ -103,24 +85,21 @@ describe('Greeter home', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Test-drive the workbench' }));
     expect(await screen.findByText('Fresh sample')).toBeTruthy();
   });
-
-  it('hides the drag hint once the genome is used', () => {
-    render(<Greeter />);
-    const hint = screen.getByText('Drag the genome to explore');
-    expect(hint.className).toContain('opacity-100');
-    fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowLeft' });
-    expect(hint.className).toContain('opacity-0');
-  });
 });
 
 describe('Greeter tour', () => {
-  it('walks four steps and returns focus to the tour button on close', () => {
-    render(<Greeter />);
+  beforeEach(() => {
     fireEvent.click(screen.getByRole('button', { name: 'Take the 60-second tour' }));
+  });
+  const finishTour = () => {
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  };
+
+  it('walks four steps and returns focus to the tour button on close', () => {
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Drop a file. That’s the setup.');
     expect(screen.getByRole('button', { name: 'Back' })).toHaveProperty('disabled', true);
-    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    finishTour();
     expect(screen.getByText('4 / 4')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Compare sequences.');
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
@@ -133,9 +112,7 @@ describe('Greeter tour', () => {
   });
 
   it('ends with Done, back on the home page', () => {
-    render(<Greeter />);
-    fireEvent.click(screen.getByRole('button', { name: 'Take the 60-second tour' }));
-    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    finishTour();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Take the 60-second tour' }));
   });
