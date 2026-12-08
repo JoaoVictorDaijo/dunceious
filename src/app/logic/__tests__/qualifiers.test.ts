@@ -18,39 +18,38 @@
  * along with Dunceious.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, expect, it } from 'vitest';
-import { metadataFromRows, qualifierIssue, qualifierRows } from '../qualifiers';
+import { expect, it } from 'vitest';
+import { metadataFromRows, qualifierIssue, qualifierRows, type QualifierRow } from '../qualifiers';
 
-describe('qualifier rows', () => {
-  it('hides internal keys and keeps the stored order', () => {
-    expect(qualifierRows({ gene: 'S', _gffStrand: '.', product: 'spike' })).toEqual([
-      { id: 0, key: 'gene', value: 'S' },
-      { id: 1, key: 'product', value: 'spike' },
-    ]);
-  });
+it('hides internal keys and keeps the stored order', () => {
+  expect(qualifierRows({ gene: 'S', _gffStrand: '.', product: 'spike' })).toEqual([
+    { id: 0, key: 'gene', value: 'S' },
+    { id: 1, key: 'product', value: 'spike' },
+  ]);
+});
 
-  it('rebuilds metadata preserving internal keys, renames and removals', () => {
-    const previous = { gene: 'S', _gffStrand: '.', note: 'old' };
-    const rows = [
-      { id: 0, key: 'locus_tag', value: 'S' },
-      { id: 2, key: ' /note ', value: 'edited' },
-      { id: 3, key: '', value: 'draft' },
-    ];
-    expect(metadataFromRows(previous, rows)).toEqual({ _gffStrand: '.', locus_tag: 'S', note: 'edited' });
-  });
+it.each<{ previous: Record<string, string>; rows: QualifierRow[]; expected: Record<string, string> }>([
+  {
+    previous: { gene: 'S', _gffStrand: '.', note: 'old' },
+    rows: [{ id: 0, key: 'locus_tag', value: 'S' }, { id: 2, key: ' /note ', value: 'edited' }, { id: 3, key: '', value: 'draft' }],
+    expected: { _gffStrand: '.', locus_tag: 'S', note: 'edited' },
+  },
+  {
+    previous: { _gffStrand: '?' },
+    rows: [{ id: 0, key: '_gffStrand', value: '+' }],
+    expected: { _gffStrand: '?' },
+  },
+])('rebuilds edited qualifiers while protecting internal keys in $previous', ({ previous, rows, expected }) => {
+  expect(metadataFromRows(previous, rows)).toEqual(expected);
+});
 
-  it('never lets an edited row overwrite an internal key', () => {
-    expect(metadataFromRows({ _gffStrand: '?' }, [{ id: 0, key: '_gffStrand', value: '+' }])).toEqual({ _gffStrand: '?' });
-  });
-
-  it('flags rows that would not round-trip through GenBank', () => {
-    const rows = [
-      { id: 0, key: 'note', value: 'a' },
-      { id: 1, key: 'note', value: 'b' },
-      { id: 2, key: 'two words', value: '' },
-      { id: 3, key: '_secret', value: '' },
-      { id: 4, key: 'db_xref', value: 'GeneID:1' },
-    ];
-    expect(rows.map(r => qualifierIssue(r, rows))).toEqual(['duplicate', null, 'invalid', 'internal', null]);
-  });
+it('flags rows that would not round-trip through GenBank', () => {
+  const rows = [
+    { id: 0, key: 'note', value: 'a' },
+    { id: 1, key: 'note', value: 'b' },
+    { id: 2, key: 'two words', value: '' },
+    { id: 3, key: '_secret', value: '' },
+    { id: 4, key: 'db_xref', value: 'GeneID:1' },
+  ];
+  expect(rows.map(r => qualifierIssue(r, rows))).toEqual(['duplicate', null, 'invalid', 'internal', null]);
 });
