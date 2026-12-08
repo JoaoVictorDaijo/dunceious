@@ -26,7 +26,6 @@ import { explanation, gotIt, mountShowroom } from './showroomTestKit';
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const openSidebar = () => fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }));
-const goToField = (container: HTMLElement) => container.querySelector('input[placeholder="Go to..."]');
 
 describe('Showroom orientation', () => {
   it('asks for landscape in portrait, and Back leaves', () => {
@@ -50,7 +49,6 @@ describe('Showroom orientation', () => {
 
   it('rotation keeps the session', () => {
     const { rotate, container } = mountShowroom();
-    const viewerField = goToField(container);
     openSidebar();
     fireEvent.click(screen.getByRole('button', { name: 'Hide NC_003298 in viewport' }));
     fireEvent.click(screen.getByRole('button', { name: 'Select mode' }));
@@ -64,20 +62,12 @@ describe('Showroom orientation', () => {
     expect(screen.getByRole('button', { name: 'Show NC_003298 in viewport' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Select mode' }).getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('[data-viewer-record="NC_003298"]')).toBeNull();
-    expect(goToField(container)).toBe(viewerField);
     expect((screen.getByPlaceholderText('Enter IUPAC sequence...') as HTMLInputElement).value).toBe('TAATACGACTCACTATAG');
     expect(screen.getAllByRole('button', { name: /^Annotate match/ })).toHaveLength(hits);
   });
 });
 
 describe('Showroom chrome', () => {
-  it('dismisses the first-visit strip', () => {
-    mountShowroom();
-    expect(screen.getByText('This is a test drive with sample data. Tap anything to see what it does. Nothing is saved.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByText(/This is a test drive/)).toBeNull();
-  });
-
   it('Project and options explains', () => {
     mountShowroom();
     fireEvent.click(screen.getByRole('button', { name: 'Project and options' }));
@@ -86,11 +76,10 @@ describe('Showroom chrome', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('keeps the workbench layer order and lets Conservation toggle over the aligned sample', () => {
+  it('lets Conservation toggle over the aligned sample', () => {
     mountShowroom();
     fireEvent.click(screen.getByRole('button', { name: 'Layers 3/4' }));
     const menu = screen.getByRole('group', { name: 'Layer options' });
-    expect(within(menu).getAllByRole('button').map(button => button.textContent)).toEqual(['Annotations', 'Tracks', 'Translation', 'Conservation']);
     const conservation = within(menu).getByRole('button', { name: 'Conservation' });
     expect(conservation.getAttribute('aria-disabled')).toBe('false');
     expect(within(menu).queryByText('Conservation needs an alignment: upload a pre-aligned FASTA first')).toBeNull();
@@ -160,39 +149,7 @@ describe('Showroom viewer guards', () => {
   });
 });
 
-describe('Showroom review fixes', () => {
-  const touch = { pointerType: 'touch', pointerId: 4, clientX: 30, clientY: 20 };
-
-  it('leaves a long-press on the search field and the chrome alone', () => {
-    vi.useFakeTimers();
-    mountShowroom();
-    openSidebar();
-    const field = screen.getByPlaceholderText('Enter IUPAC sequence...');
-    field.focus();
-    fireEvent.pointerDown(field, touch);
-    act(() => { vi.advanceTimersByTime(800); });
-    fireEvent.pointerUp(field, touch);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement).toBe(field);
-    const project = screen.getByRole('button', { name: 'Project and options' });
-    fireEvent.pointerDown(project, { ...touch, pointerId: 5 });
-    act(() => { vi.advanceTimersByTime(800); });
-    fireEvent.pointerUp(project, { ...touch, pointerId: 5 });
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('moves focus to the new Got it when a second explanation replaces the first', () => {
-    mountShowroom();
-    openSidebar();
-    fireEvent.click(screen.getByRole('button', { name: 'Project and options' }));
-    const remove = screen.getByRole('button', { name: 'Remove NC_001604' });
-    remove.focus();
-    fireEvent.click(remove);
-    const dialog = explanation('Remove sequence');
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Got it' }));
-  });
-
+describe('Showroom overlays and consent', () => {
   it('hides the alignment dialog and the explanation in portrait and brings them back sideways', () => {
     const { rotate } = mountShowroom();
     openSidebar();

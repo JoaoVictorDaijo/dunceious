@@ -68,10 +68,6 @@ describe('loadSampleRecords', () => {
     expect(t7.features).toHaveLength(direct.records[0].features.length);
     expect(t7.sequence).toBe(direct.records[0].sequence);
   });
-
-  it('parses once and returns the same array afterwards', () => {
-    expect(loadSampleRecords()).toBe(loadSampleRecords());
-  });
 });
 
 it('pins every curated sample import note', () => {

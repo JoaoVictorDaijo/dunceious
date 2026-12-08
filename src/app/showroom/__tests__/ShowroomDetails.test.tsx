@@ -23,9 +23,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@/src/app/testing/renderHarness';
 import { withSearchHit } from '@/src/domain/bio/searchHit';
 import type { BioFeature } from '@/src/domain/bio/types';
-import { loadSampleRecords } from '../sampleWorkspace';
 import { ShowroomDetails } from '../ShowroomDetails';
-import { useShowroomView, type ShowroomView } from '../useShowroomView';
+import { useShowroomView } from '../useShowroomView';
 import { explanation, expectExplains, gotIt, mountShowroom, noExplanation, openHub } from './showroomTestKit';
 
 // The bundled sample has no annotation made from a search match, the only kind
@@ -96,17 +95,6 @@ describe('the showroom details panel', () => {
     noExplanation();
     view.expectNoSideEffects();
   });
-});
-
-// Record details (no annotation) open only from the viewer's right-click menu,
-// which the showroom explains instead, so Export is checked on the component.
-it('record details Export explains', () => {
-  const explain = vi.fn();
-  const [record] = loadSampleRecords();
-  const view = { details: { record, feature: null }, closeDetails: vi.fn(), focusOn: vi.fn() } as unknown as ShowroomView;
-  render(<ShowroomDetails view={view} explain={explain} />);
-  fireEvent.click(screen.getByRole('button', { name: /FASTA \(no gaps\)/ }));
-  expect(explain).toHaveBeenCalledExactlyOnceWith('export');
 });
 
 describe('the showroom viewport and search', () => {

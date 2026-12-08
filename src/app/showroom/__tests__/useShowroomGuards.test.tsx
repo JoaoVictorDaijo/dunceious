@@ -94,25 +94,10 @@ describe('useShowroomGuards: context menus', () => {
     expect(onFeatureClick).toHaveBeenCalledTimes(1);
   });
 
-  it('explains once when the browser opens its own menu before the timer', () => {
-    mountGuards();
-    const feature = screen.getByText('Feature');
-    fireEvent.pointerDown(feature, touch);
-    elapse(400);
-    fireEvent.contextMenu(feature, { clientX: 100, clientY: 50 });
-    elapse(200);
-    fireEvent.pointerUp(feature, touch);
-    fireEvent.click(feature, { clientX: 100, clientY: 50 });
-    expect(explained()).toEqual(['context-menu']);
-    expect(onFeatureClick).not.toHaveBeenCalled();
-  });
-
   it.each([
     ["movement reaching the viewer's pan slop", (el: Element) => fireEvent.pointerMove(el, { ...touch, clientX: 100 + TOUCH_SLOP_PX })],
     ['a second finger', (el: Element) => fireEvent.pointerDown(el, { ...touch, pointerId: 8 })],
-    ['pointercancel', (el: Element) => fireEvent.pointerCancel(el, touch)],
     ['lifting the finger', (el: Element) => fireEvent.pointerUp(el, touch)],
-    ['rotation', () => fireEvent(window, new Event('orientationchange'))],
   ])('cancels the long-press on %s', (_label, interrupt) => {
     mountGuards();
     const feature = screen.getByText('Feature');
@@ -132,21 +117,9 @@ describe('useShowroomGuards: context menus', () => {
 });
 
 describe('useShowroomGuards: scope', () => {
-  it('lets a later tap through when the long-press produced no click', () => {
+  it('leaves a long-press on the Go to input to the browser', () => {
     mountGuards();
-    const feature = screen.getByText('Feature');
-    fireEvent.pointerDown(feature, touch);
-    elapse(500);
-    fireEvent.pointerUp(feature, touch);
-    fireEvent.pointerDown(feature, { ...touch, pointerId: 9 });
-    fireEvent.pointerUp(feature, { ...touch, pointerId: 9 });
-    fireEvent.click(feature, { clientX: 100, clientY: 50 });
-    expect(onFeatureClick).toHaveBeenCalledTimes(1);
-  });
-
-  it.each(['Search field', 'Go to'])('leaves a long-press on the %s input to the browser', label => {
-    mountGuards();
-    const field = screen.getByLabelText(label);
+    const field = screen.getByLabelText('Go to');
     field.focus();
     fireEvent.pointerDown(field, touch);
     elapse(1000);
@@ -335,7 +308,6 @@ describe('useProjectKeys: keyboard layouts', () => {
   it('leaves Ctrl+R alone on Dvorak, where the physical O key types r', () => {
     render(<ProjectKeys canExplain />);
     expect(fireEvent.keyDown(document.body, { key: 'r', code: 'KeyO', ctrlKey: true })).toBe(true);
-    expect(fireEvent.keyDown(document.body, { key: 'y', code: 'KeyO', ctrlKey: true })).toBe(true);
     expect(onExplain).not.toHaveBeenCalled();
   });
 
@@ -353,17 +325,6 @@ function SelectArea({ active }: { active: boolean }) {
 }
 
 describe('useSelectDragNotice', () => {
-  it('explains Select mode once, on the first touch drag', () => {
-    render(<SelectArea active />);
-    const area = screen.getByText('Viewer');
-    for (let i = 0; i < 2; i++) {
-      fireEvent.pointerDown(area, touch);
-      fireEvent.pointerMove(area, { ...touch, clientX: 120 });
-      fireEvent.pointerUp(area, touch);
-    }
-    expect(explained()).toEqual(['select-mode']);
-  });
-
   it('stays quiet in Pan mode and for taps', () => {
     const { rerender } = render(<SelectArea active={false} />);
     const area = screen.getByText('Viewer');

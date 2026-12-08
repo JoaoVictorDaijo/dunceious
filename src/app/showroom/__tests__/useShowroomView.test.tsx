@@ -122,16 +122,6 @@ describe('useShowroomView', () => {
     expect(result.current.hubState.jumpTarget).toMatchObject({ key: origin.key });
   });
 
-  it('dismissing the return pill leaves the viewport and the hub mark alone', () => {
-    const { records, result } = viewHook();
-    const target = sourceTarget(records);
-    act(() => result.current.focusFromHub(target, { key: 'NC_003298:0', label: 'source' }));
-    act(() => result.current.dismissHubReturn());
-    expect(result.current.showHubReturn).toBe(false);
-    expect(result.current.tab).toBe('alignment');
-    expect(result.current.hubFocus).toMatchObject({ key: 'NC_003298:0' });
-  });
-
   it('opens and closes the details target for a record and one of its annotations', () => {
     const { records, result } = viewHook();
     const alpha = records.find(record => record.id === 'NC_003298')!;

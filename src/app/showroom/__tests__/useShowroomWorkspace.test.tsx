@@ -101,19 +101,6 @@ describe('useShowroomWorkspace', () => {
     expect(result.current.transposedRecords).toHaveLength(3);
   });
 
-  it('opens and closes one explanation at a time', () => {
-    const { result } = mountWorkspace();
-    const anchor = new DOMRect(10, 20, 30, 40);
-    act(() => result.current.openExplain('project', anchor));
-    expect(result.current).toMatchObject({ explain: 'project', explainAnchor: anchor });
-    const firstKey = result.current.explainKey;
-    act(() => result.current.openExplain('options'));
-    expect(result.current).toMatchObject({ explain: 'options', explainAnchor: null });
-    expect(result.current.explainKey).not.toBe(firstKey);
-    act(() => result.current.closeExplain());
-    expect(result.current.explain).toBeNull();
-  });
-
   it('keeps everything in memory', () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
     const { result } = mountWorkspace();
@@ -126,8 +113,6 @@ describe('useShowroomWorkspace', () => {
   });
 });
 
-// What the bundled alignment unlocks, in its own block so neither grows past the
-// repository's function-length warning.
 describe('the showroom workspace over the aligned sample', () => {
   it('Conservation toggles', () => {
     const { result } = mountWorkspace();

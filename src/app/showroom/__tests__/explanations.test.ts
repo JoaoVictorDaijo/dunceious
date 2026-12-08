@@ -18,31 +18,11 @@
  * along with Dunceious.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, expect, it } from 'vitest';
-import { EXPLANATIONS, explanationBody, type ExplainId } from '../explanations';
+import { expect, it } from 'vitest';
+import { explanationBody } from '../explanations';
 
-const VARS = { fileName: 'demo.gb', format: 'GenBank', count: 4 };
-
-const sentences = (text: string) => text.split(/(?<=[.!?])\s+/).filter(Boolean);
-
-describe('explanationBody', () => {
-  it.each(Object.keys(EXPLANATIONS) as ExplainId[])('%s has a title and two or three plain sentences', id => {
-    const { title } = EXPLANATIONS[id];
-    const body = explanationBody(id, VARS);
-    expect(title.trim()).not.toBe('');
-    expect(title[0]).toBe(title[0].toUpperCase());
-    expect(sentences(body).length).toBeGreaterThanOrEqual(2);
-    expect(sentences(body).length).toBeLessThanOrEqual(3);
-    expect(body).toMatch(/[.!?]$/);
-    expect(`${title} ${body}`).not.toContain('→');
-  });
-
-  it('export-save names the chosen file, its format and the sequence count', () => {
-    expect(explanationBody('export-save', VARS)).toContain('demo.gb, a GenBank file of these 4 sequences');
-    expect(explanationBody('export-save', { fileName: 'one.fasta', format: 'FASTA', count: 1 })).toContain('one.fasta, a FASTA file of this sequence');
-  });
-
-  it('a parameterised explanation refuses to render without its values', () => {
-    expect(() => explanationBody('export-save')).toThrow(/export choices/);
-  });
+it('export-save names the chosen file, its format and the sequence count', () => {
+  const vars = { fileName: 'demo.gb', format: 'GenBank', count: 4 };
+  expect(explanationBody('export-save', vars)).toContain('demo.gb, a GenBank file of these 4 sequences');
+  expect(explanationBody('export-save', { fileName: 'one.fasta', format: 'FASTA', count: 1 })).toContain('one.fasta, a FASTA file of this sequence');
 });

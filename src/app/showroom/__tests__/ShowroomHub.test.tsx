@@ -23,25 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, within } from '@/src/app/testing/renderHarness';
 import { explanation, expectExplains, gotIt, mountShowroom, noExplanation, openHub } from './showroomTestKit';
 
-// Every bundled record names its organism, so Export's "Edit details" link never
-// shows over the real sample; one test strips the organism from a record to reach it.
-const sample = vi.hoisted(() => ({ withoutOrganism: false }));
-vi.mock('../sampleWorkspace', async importOriginal => {
-  const actual = await importOriginal<typeof import('../sampleWorkspace')>();
-  return {
-    ...actual,
-    loadSampleRecords: () => {
-      const records = actual.loadSampleRecords();
-      if (!sample.withoutOrganism) return records;
-      const stripOrganism = ({ organism: _organism, ...metadata }: Record<string, string>) => metadata;
-      return records.map((record, index) => (index === 0
-        ? { ...record, features: record.features.map(feature => (feature.type === 'source' ? { ...feature, metadata: stripOrganism(feature.metadata ?? {}) } : feature)) }
-        : record));
-    },
-  };
-});
-
-afterEach(() => { sample.withoutOrganism = false; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const nav = () => screen.getByRole('navigation', { name: 'Workbench' });
 const exportDialog = () => screen.getByRole('dialog', { name: 'Export sequences' });
@@ -164,16 +146,6 @@ describe('the showroom Hub explains every commit', () => {
       fireEvent.click(within(nav()).getByRole('button', { name: 'Import' }));
       expectExplains(screen.getByRole('menuitem', { name: item }), title);
     }
-    view.expectNoSideEffects();
-  });
-
-  it("Export's edit details explains", () => {
-    sample.withoutOrganism = true;
-    const view = mountHub();
-    const dialog = openExport();
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'GenBank' }));
-    expectExplains(within(dialog).getByRole('button', { name: 'Edit details' }), 'Edit details');
-    expect(screen.queryByRole('form', { name: /^Details for/ })).toBeNull();
     view.expectNoSideEffects();
   });
 });

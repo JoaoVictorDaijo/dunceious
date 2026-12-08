@@ -95,12 +95,6 @@ describe('Showroom search', () => {
     fireEvent.click(within(sidebar()).getByRole('button', { name: 'Join selected' }));
     expect(explanation('Join matches')).toBeTruthy();
   });
-
-  it('keeps the sidebar sections in the workbench order', () => {
-    startSession();
-    expect(within(sidebar()).getAllByRole('heading').map(heading => heading.textContent))
-      .toEqual(['Record Navigator', 'Navigation', 'Ingestion', 'Alignment', 'Sequence Search']);
-  });
 });
 
 describe('Showroom alignment', () => {

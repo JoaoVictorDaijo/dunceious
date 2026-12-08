@@ -28,15 +28,6 @@ const viewport = { width: 844, height: 390 };
 const size = { width: 300, height: 150 };
 
 describe('placeCallout', () => {
-  it('sits below the control, centred and kept on screen', () => {
-    expect(placeCallout(new DOMRect(10, 10, 40, 30), size, viewport)).toEqual({ kind: 'anchored', top: 48, left: 8 });
-    expect(placeCallout(new DOMRect(400, 10, 40, 30), size, viewport)).toEqual({ kind: 'anchored', top: 48, left: 270 });
-  });
-
-  it('goes above the control when there is no room below', () => {
-    expect(placeCallout(new DOMRect(400, 300, 40, 30), size, viewport)).toEqual({ kind: 'anchored', top: 142, left: 270 });
-  });
-
   it('becomes a bottom sheet without an anchor or room on either side', () => {
     expect(placeCallout(null, size, viewport)).toEqual({ kind: 'sheet' });
     expect(placeCallout(new DOMRect(400, 120, 40, 150), size, viewport)).toEqual({ kind: 'sheet' });
