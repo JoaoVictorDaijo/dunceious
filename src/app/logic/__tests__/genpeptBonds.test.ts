@@ -24,6 +24,7 @@ import { exportToGff3 } from '@/src/core/formats/gff3';
 import { describeSelectionLoss } from '@/src/core/exportReport';
 import { featureParts } from '@/src/domain/bio/featureParts';
 import { sliceRecordsBySelection } from '@/src/domain/bio/intervals';
+import type { SeqRecord } from '@/src/domain/bio/types';
 import { handleBioMessage } from '@/src/workers/handlers/bio';
 import { computeRecordLayouts } from '@/src/app/viewer/layout';
 import { parseProject, serializeProject } from '../projectFile';
@@ -40,6 +41,18 @@ ${bonds}ORIGIN
 
 function openGenPept(content: string) {
   return handleBioMessage({ type: 'PARSE_GENBANK', filename: 'bonds.gp', content });
+}
+
+const saveBonds = (records: SeqRecord[]) => serializeProject({
+  records, featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false,
+});
+const landmarkOnlyGff3 = '##gff-version 3\n##sequence-region PROT 1 6\nPROT\t.\tregion\t1\t6\t.\t+\t.\tID=PROT.0;gbkey=Src\n';
+
+function expectUndrawnBond(record: SeqRecord) {
+  const [bond] = record.features;
+  expect(featureParts(bond, { length: 6 })).toEqual([]);
+  expect(computeRecordLayouts([record], { showAnnotations: true, translationVisible: false, showTracks: false })[0].placements).toEqual([]);
+  expect(featureFocusTarget(record, bond)).toBeNull();
 }
 
 it.each([
@@ -69,8 +82,7 @@ it.each([
   };
   expect(imported).toMatchObject(accepted);
   if (imported.type !== 'PARSE_SUCCESS') throw new Error('Expected the protein to open');
-  const serialized = serializeProject({ records: imported.records, featureColors: {}, showAnnotations: true,
-    showTranslation: true, showConservation: false });
+  const serialized = saveBonds(imported.records);
   expect(JSON.parse(serialized).records[0].features[0].locationString).toBe(location);
   const project = parseProject(serialized, () => {});
   if (!project.ok) throw new Error(project.message);
@@ -82,10 +94,7 @@ it.each([
 
   for (const [record] of [imported.records, project.project.records, reopened.records]) {
     expect(record.features).toMatchObject([{ locationString: location, segments: [] }]);
-    const [bond] = record.features;
-    expect(featureParts(bond, { length: 6 })).toEqual([]);
-    expect(computeRecordLayouts([record], { showAnnotations: true, translationVisible: false, showTracks: false })[0].placements).toEqual([]);
-    expect(featureFocusTarget(record, bond)).toBeNull();
+    expectUndrawnBond(record);
   }
   const { records, losses } = sliceRecordsBySelection(imported.records, 0, 6);
   expect(records[0].features).toEqual([]);
@@ -112,16 +121,12 @@ it.each([
   });
   if (imported.type !== 'PARSE_SUCCESS') throw new Error('Expected the protein to open');
 
-  const saved = serializeProject({ records: imported.records, featureColors: {}, showAnnotations: true,
-    showTranslation: true, showConservation: false });
+  const saved = saveBonds(imported.records);
   const reopened = parseProject(saved, () => {});
   if (!reopened.ok) throw new Error(reopened.message);
   for (const [record] of [imported.records, reopened.project.records]) {
     expect(record.features).toMatchObject([{ name: 'Cross-link', locationString: joined, start: 0, end: 0, segments: [] }]);
-    const [bond] = record.features;
-    expect(featureParts(bond, { length: 6 })).toEqual([]);
-    expect(featureFocusTarget(record, bond)).toBeNull();
-    expect(computeRecordLayouts([record], { showAnnotations: true, translationVisible: false, showTracks: false })[0].placements).toEqual([]);
+    expectUndrawnBond(record);
 
     const selected = sliceRecordsBySelection([record], 0, 6);
     expect(selected.records[0].features).toEqual([]);
@@ -129,7 +134,7 @@ it.each([
       `PROT: Bond Cross-link: Bond ${joined} omitted because every endpoint must be selected`,
     ]);
     const gff3 = exportToGff3([record]);
-    expect(gff3.text).toBe('##gff-version 3\n##sequence-region PROT 1 6\nPROT\t.\tregion\t1\t6\t.\t+\t.\tID=PROT.0;gbkey=Src\n');
+    expect(gff3.text).toBe(landmarkOnlyGff3);
     expect(gff3.report.gff3FeaturesOmitted).toEqual([
       { reason: `PROT: Bond Cross-link (${joined}) omitted because the bond position is unavailable`, edited: false },
     ]);
@@ -167,8 +172,7 @@ it('refuses control characters in bond text on import, project reopen and GenPep
   const records = [{ id: 'PROT', name: 'PROT', moleculeType: 'protein' as const, sequence: 'MCAAVC',
     features: [{ type: 'Bond', name: 'Bond', start: 0, end: 0, strand: 1 as const, segments: [],
       locationString: 'bond(<2,\n6)' }] }];
-  const saved = serializeProject({ records, featureColors: {}, showAnnotations: true,
-    showTranslation: true, showConservation: false });
+  const saved = saveBonds(records);
   expect(parseProject(saved, () => {})).toMatchObject({
     ok: false, message: expect.stringContaining('non-printable control characters'),
   });
@@ -181,7 +185,7 @@ it.each([
 ] as const)('omits an opaque bond on a %s feature from GFF3 with the bond notice', (type, metadata) => {
   const { text, report } = exportToGff3([{ id: 'PROT', name: 'PROT', moleculeType: 'protein', sequence: 'MCAAVC',
     features: [{ type, name: type, start: 0, end: 0, strand: 1, segments: [], locationString: 'bond(<2,6)', metadata }] }]);
-  expect(text).toBe('##gff-version 3\n##sequence-region PROT 1 6\nPROT\t.\tregion\t1\t6\t.\t+\t.\tID=PROT.0;gbkey=Src\n');
+  expect(text).toBe(landmarkOnlyGff3);
   expect(report.gff3FeaturesOmitted).toEqual([
     { reason: `PROT: ${type} (bond(<2,6)) omitted because the bond position is unavailable`, edited: false },
   ]);
@@ -202,10 +206,9 @@ it('names every undrawn bond in one import notice per record', () => {
 });
 
 it('names the geometry conflict when reopening a legacy project with a fabricated bond anchor', () => {
-  const saved = serializeProject({ records: [{ id: 'PROT', name: 'PROT', moleculeType: 'protein', sequence: 'MCAAVC',
+  const saved = saveBonds([{ id: 'PROT', name: 'PROT', moleculeType: 'protein', sequence: 'MCAAVC',
     features: [{ type: 'Bond', name: 'Bond', locationString: 'bond(ABC123.1:2,6)', strand: 1,
-      start: 122, end: 123, segments: [{ start: 122, end: 123 }] }] }],
-    featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false });
+      start: 122, end: 123, segments: [{ start: 122, end: 123 }] }] }]);
   expect(parseProject(saved, () => {})).toEqual({
     ok: false, message: 'Feature Bond location "bond(ABC123.1:2,6)" disagrees with its stored geometry.',
   });
