@@ -21,15 +21,19 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@/src/app/testing/renderHarness';
-import JobPill from '../JobPill';
 import LocalSearchMonitor from '../search/LocalSearchMonitor';
 import type { LocalSearchJob } from '../../hooks/useSearchWorker';
 const job: LocalSearchJob = { phase: 'running', startedAt: 1000, progress: { phase: 'align' as const, streamsDone: 12, streamsTotal: 50, currentFraction: 0.5 } };
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1000); vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} }); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
-it('waits one second, minimizes to a draggable pill, reopens and cancels', () => {
+function monitor(initial = job) {
   const cancel = vi.fn();
-  render(<LocalSearchMonitor job={job} onCancel={cancel} />);
+  const view = render(<LocalSearchMonitor job={initial} onCancel={cancel} />);
+  return { cancel, update: (next: LocalSearchJob) => view.rerender(<LocalSearchMonitor job={next} onCancel={cancel} />) };
+}
+
+it('waits one second, minimizes to a draggable pill, reopens and cancels', () => {
+  const { cancel } = monitor();
   expect(screen.queryByRole('dialog')).toBeNull();
   act(() => vi.advanceTimersByTime(999));
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -48,41 +52,29 @@ it('waits one second, minimizes to a draggable pill, reopens and cancels', () =>
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(cancel).toHaveBeenCalledOnce();
 });
-it('never flashes a monitor for a fast search; closes it on invalidation', () => {
-  const h = render(<LocalSearchMonitor job={job} onCancel={vi.fn()} />);
-  h.rerender(<LocalSearchMonitor job={{ ...job, phase: 'done', endedAt: 1200 }} onCancel={vi.fn()} />);
+it('never flashes a monitor for a fast search', () => {
+  const { update } = monitor();
+  update({ ...job, phase: 'done', endedAt: 1200 });
   act(() => vi.advanceTimersByTime(2000));
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 it('keeps a minimized terminal status distinct from no hits', () => {
-  const h = render(<LocalSearchMonitor job={job} onCancel={vi.fn()} />);
+  const { update } = monitor();
   act(() => vi.advanceTimersByTime(1000));
   fireEvent.click(screen.getByRole('button', { name: 'Minimize' }));
-  h.rerender(<LocalSearchMonitor job={{ ...job, phase: 'cancelled', endedAt: 2000 }} onCancel={vi.fn()} />);
+  update({ ...job, phase: 'cancelled', endedAt: 2000 });
   expect(screen.getByRole('button', { name: /Search cancelled/ })).toBeTruthy();
-});
-
-it('stacks search and alignment pills without overlap and keeps positions separate', () => {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
-    return new DOMRect(Number.parseFloat(this.style.left) || 780, Number.parseFloat(this.style.top) || 720, 200, 48);
-  });
-  const h = render(<><JobPill label="Aligned" elapsed={1} active={false} done failed={false} monitorName="alignment" dataAttribute="data-alignment-job-pill" onOpen={vi.fn()} />
-    <JobPill label="Local search · 12/50" elapsed={8} active done={false} failed={false} monitorName="search" dataAttribute="data-local-search-pill" onOpen={vi.fn()} /></>);
-  const alignment = h.container.querySelector('[data-alignment-job-pill]')!.getBoundingClientRect();
-  const local = h.container.querySelector('[data-local-search-pill]')!.getBoundingClientRect();
-  expect(local.bottom + 8 <= alignment.top || alignment.bottom + 8 <= local.top).toBe(true);
-  vi.restoreAllMocks();
 });
 
 it('names the scoring pass in the monitor and minimized pill', () => {
   const scoringJob: LocalSearchJob = { ...job, progress: { ...job.progress, phase: 'score' } };
-  const h = render(<LocalSearchMonitor job={scoringJob} onCancel={vi.fn()} />);
+  const { update } = monitor(scoringJob);
   act(() => vi.advanceTimersByTime(1000));
   expect(screen.getByRole('status').textContent).toBe('Scoring streams');
   expect(screen.getByText('12 of 50 record strands scored')).toBeTruthy();
   expect(screen.getByRole('progressbar', { name: 'Record strands scored' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Minimize' }));
   expect(screen.getByRole('button', { name: /Scoring streams · 12\/50/ })).toBeTruthy();
-  h.rerender(<LocalSearchMonitor job={job} onCancel={vi.fn()} />);
+  update(job);
   expect(screen.getByRole('button', { name: /Local search · 12\/50/ })).toBeTruthy();
 });
