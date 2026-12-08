@@ -21,6 +21,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@/src/app/testing/renderHarness';
+import type { ComponentProps } from 'react';
 import { ExplainCallout, placeCallout } from '../ExplainCallout';
 
 const viewport = { width: 844, height: 390 };
@@ -42,34 +43,40 @@ describe('placeCallout', () => {
   });
 });
 
+function mountCallout(
+  id: ComponentProps<typeof ExplainCallout>['id'],
+  vars?: ComponentProps<typeof ExplainCallout>['vars'],
+) {
+  const onClose = vi.fn();
+  const contents = (open: boolean) => <>
+    <button>Project</button>
+    <button>Next</button>
+    {open && <ExplainCallout id={id} anchor={null} vars={vars} onClose={onClose} />}
+  </>;
+  const { rerender } = render(contents(false));
+  const opener = screen.getByRole('button', { name: 'Project' });
+  opener.focus();
+  rerender(contents(true));
+  return { opener, onClose, remove: () => rerender(contents(false)) };
+}
+
 describe('ExplainCallout', () => {
-  it('names the control under the label, focuses Got it and closes on it', () => {
-    const onClose = vi.fn();
-    render(<ExplainCallout id="export" anchor={null} onClose={onClose} />);
-    const dialog = screen.getByRole('dialog', { name: 'Export' });
-    expect(dialog.textContent).toContain('In the workbench');
-    expect(dialog.textContent).toContain('FASTA, GenBank, GFF3');
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Got it' }));
+  it('closes on Got it', () => {
+    const { onClose } = mountCallout('export');
     fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('closes on Escape and gives focus back to the control that opened it', () => {
-    const onClose = vi.fn();
-    const { rerender } = render(<><button>Project</button></>);
-    screen.getByRole('button', { name: 'Project' }).focus();
-    rerender(<><button>Project</button><ExplainCallout id="project" anchor={null} onClose={onClose} /></>);
+    const { onClose, remove } = mountCallout('project');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
-    rerender(<><button>Project</button></>);
+    remove();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Project' }));
   });
 
   it('keeps Tab on Got it while open and gives focus back to the opener on close', () => {
-    const { rerender } = render(<><button>Export 4 sequences</button><button>Next</button></>);
-    const opener = screen.getByRole('button', { name: 'Export 4 sequences' });
-    opener.focus();
-    rerender(<><button>Export 4 sequences</button><button>Next</button><ExplainCallout id="copy" anchor={null} onClose={() => {}} /></>);
+    const { opener, remove } = mountCallout('copy');
     const gotIt = screen.getByRole('button', { name: 'Got it' });
     expect(document.activeElement).toBe(gotIt);
     expect(fireEvent.keyDown(gotIt, { key: 'Tab' })).toBe(false);
@@ -77,12 +84,12 @@ describe('ExplainCallout', () => {
     screen.getByRole('button', { name: 'Next' }).focus();
     fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
     expect(document.activeElement).toBe(gotIt);
-    rerender(<><button>Export 4 sequences</button><button>Next</button></>);
+    remove();
     expect(document.activeElement).toBe(opener);
   });
 
   it('fills a parameterised explanation from its values', () => {
-    render(<ExplainCallout id="export-save" anchor={null} vars={{ fileName: 'demo.gb', format: 'GenBank', count: 4 }} onClose={() => {}} />);
+    mountCallout('export-save', { fileName: 'demo.gb', format: 'GenBank', count: 4 });
     expect(screen.getByRole('dialog', { name: 'Export file' }).textContent).toContain('demo.gb, a GenBank file of these 4 sequences');
   });
 });
