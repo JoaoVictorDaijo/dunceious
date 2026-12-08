@@ -49,8 +49,8 @@ export function emulateInert() {
  * The showroom held sideways at phone size, as the existing showroom tests set it
  * up, with every side effect a visitor must never trigger under a spy.
  */
-export function mountShowroom({ onExit = () => {} }: { onExit?: () => void } = {}) {
-  const rotate = stubOrientation(true);
+export function mountShowroom({ onExit = () => {}, landscape = true }: { onExit?: () => void; landscape?: boolean } = {}) {
+  const rotate = stubOrientation(landscape);
   installCanvasRecorder();
   stubResizeObserver();
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);

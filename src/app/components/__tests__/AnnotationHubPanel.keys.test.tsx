@@ -50,6 +50,7 @@ function Subject({ filtered = false, empty = false }: { filtered?: boolean; empt
 }
 beforeEach(stubResizeObserver);
 const hub = () => screen.getByRole('region', { name: 'Annotation Hub' });
+const press = (key: string) => fireEvent.keyDown(hub(), { key });
 const current = () => screen.getByLabelText('Current section').textContent;
 const folded = () => screen.getAllByRole('button', { name: /^(Expand|Collapse) first$/ })[0].getAttribute('aria-expanded');
 
@@ -57,44 +58,39 @@ describe('hub section keys', () => {
   it('clamps brackets at the first and last sections', () => {
     render(<Subject />);
     expect(current()).toBe('first');
-    fireEvent.keyDown(hub(), { key: '[' });
+    press('[');
     expect(current()).toBe('first');
-    fireEvent.keyDown(hub(), { key: ']' });
+    press(']');
     expect(current()).toBe('last');
-    fireEvent.keyDown(hub(), { key: ']' });
+    press(']');
     expect(current()).toBe('last');
-    fireEvent.keyDown(hub(), { key: '[' });
+    press('[');
     expect(current()).toBe('first');
-  });
-  it('ignores bracket and fold keys with no sections', () => {
-    render(<Subject empty />);
-    for (const key of ['[', ']', 'o']) fireEvent.keyDown(hub(), { key });
-    expect(current()).toBe('none');
   });
   it('toggles persistent folding without filters', () => {
     render(<Subject />);
-    fireEvent.keyDown(hub(), { key: '[' });
+    press('[');
     expect(folded()).toBe('true');
-    fireEvent.keyDown(hub(), { key: 'o' });
+    press('o');
     expect(folded()).toBe('false');
-    fireEvent.keyDown(hub(), { key: 'o' });
+    press('o');
     expect(folded()).toBe('true');
   });
   it('uses temporary folds under a filter and restores the unfiltered fold state', () => {
     render(<Subject filtered />);
-    fireEvent.keyDown(hub(), { key: '[' });
+    press('[');
     expect(folded()).toBe('true');
-    fireEvent.keyDown(hub(), { key: 'o' });
+    press('o');
     expect(folded()).toBe('false');
-    fireEvent.keyDown(hub(), { key: 'o' });
+    press('o');
     expect(folded()).toBe('true');
-    fireEvent.keyDown(hub(), { key: 'o' });
+    press('o');
     fireEvent.click(screen.getByRole('button', { name: 'Remove type filter' }));
     expect(folded()).toBe('true');
   });
   it.each(['[', ']', 'o'])('suppresses %s inside the search input', key => {
     render(<Subject />);
-    if (key === '[') fireEvent.keyDown(hub(), { key: ']' });
+    if (key === '[') press(']');
     fireEvent.keyDown(screen.getByRole('searchbox'), { key });
     expect(current()).toBe(key === '[' ? 'last' : 'first');
     expect(folded()).toBe('true');

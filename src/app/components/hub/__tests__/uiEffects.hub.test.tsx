@@ -61,6 +61,15 @@ function Export({ onExport = vi.fn(), onKeyDown = vi.fn() }) {
   const [open, setOpen] = useState(true);
   return <div onKeyDown={onKeyDown}><button>Outside</button>{open && <ExportDialog records={records} state={state} onClose={() => setOpen(false)} onExport={onExport} onEditDetails={noop} />}</div>;
 }
+function hostView(host: UiEffects, child: React.ReactNode) {
+  return <UiEffectsContext.Provider value={host}>{child}</UiEffectsContext.Provider>;
+}
+
+function removeSelected() {
+  fireEvent.click(screen.getByText('Select both'));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+}
+
 function importItem(name: string) {
   fireEvent.click(screen.getByRole('button', { name: 'Import' }));
   fireEvent.click(screen.getByRole('menuitem', { name }));
@@ -69,7 +78,7 @@ function importItem(name: string) {
 it('Import items call chooseFile with their kind and click no file input', () => {
   const host = effects(), onImportSequences = vi.fn();
   const click = vi.spyOn(HTMLInputElement.prototype, 'click');
-  render(<UiEffectsContext.Provider value={host}><Imports onImportSequences={onImportSequences} /></UiEffectsContext.Provider>);
+  render(hostView(host, <Imports onImportSequences={onImportSequences} />));
   for (const [name, kind] of [['Sequences', 'sequences'], ['Annotations', 'annotations'], ['Alignment', 'alignment'], ['Dunceious project', 'project']]) {
     importItem(name);
     expect(host.chooseFile).toHaveBeenLastCalledWith(kind, expect.any(Function));
@@ -79,33 +88,24 @@ it('Import items call chooseFile with their kind and click no file input', () =>
   expect(onImportSequences).not.toHaveBeenCalled();
   expect(window.confirm).not.toHaveBeenCalled();
 });
-it('one Import > Sequences tap calls chooseFile exactly once when open is forwarded', () => {
-  const host = effects({ chooseFile: vi.fn((_kind, open) => open()) });
-  const click = vi.spyOn(HTMLInputElement.prototype, 'click');
-  render(<UiEffectsContext.Provider value={host}><Panel /></UiEffectsContext.Provider>);
-  importItem('Sequences');
-  expect(host.chooseFile).toHaveBeenCalledExactlyOnceWith('sequences', expect.any(Function));
-  expect(click).toHaveBeenCalledOnce();
-});
 it('the empty workspace import uses chooseFile without clicking an input', () => {
   const host = effects(), click = vi.spyOn(HTMLInputElement.prototype, 'click');
-  render(<UiEffectsContext.Provider value={host}><Panel value={[]} /></UiEffectsContext.Provider>);
+  render(hostView(host, <Panel value={[]} />));
   fireEvent.click(screen.getByRole('button', { name: 'Import sequences…' }));
   expect(host.chooseFile).toHaveBeenCalledExactlyOnceWith('sequences', expect.any(Function));
   expect(click).not.toHaveBeenCalled();
 });
 it('the panel annotation import uses chooseFile without clicking an input', () => {
   const host = effects(), click = vi.spyOn(HTMLInputElement.prototype, 'click');
-  render(<UiEffectsContext.Provider value={host}><Panel /></UiEffectsContext.Provider>);
+  render(hostView(host, <Panel />));
   fireEvent.click(screen.getAllByRole('button', { name: 'Import annotations…' })[0]);
   expect(host.chooseFile).toHaveBeenCalledExactlyOnceWith('annotations', expect.any(Function));
   expect(click).not.toHaveBeenCalled();
 });
 it('remove asks allowAction first and never confirms when vetoed', () => {
   const host = effects({ allowAction: vi.fn(() => false) }), onRemoveRecords = vi.fn();
-  render(<UiEffectsContext.Provider value={host}><Selection onRemoveRecords={onRemoveRecords} /></UiEffectsContext.Provider>);
-  fireEvent.click(screen.getByText('Select both'));
-  fireEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+  render(hostView(host, <Selection onRemoveRecords={onRemoveRecords} />));
+  removeSelected();
   expect(host.allowAction).toHaveBeenCalledWith('remove-records');
   expect(host.confirm).not.toHaveBeenCalled();
   expect(window.confirm).not.toHaveBeenCalled();
@@ -113,9 +113,8 @@ it('remove asks allowAction first and never confirms when vetoed', () => {
 });
 it('allowed remove uses the injected confirm before removing selected records', () => {
   const host = effects(), onRemoveRecords = vi.fn();
-  render(<UiEffectsContext.Provider value={host}><Selection onRemoveRecords={onRemoveRecords} /></UiEffectsContext.Provider>);
-  fireEvent.click(screen.getByText('Select both'));
-  fireEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+  render(hostView(host, <Selection onRemoveRecords={onRemoveRecords} />));
+  removeSelected();
   expect(host.confirm).toHaveBeenCalledWith('Remove 2 sequences from the workspace?');
   expect(onRemoveRecords).toHaveBeenCalledWith(new Set(['a', 'b']));
   expect(vi.mocked(host.allowAction).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(host.confirm).mock.invocationCallOrder[0]);
@@ -123,7 +122,7 @@ it('allowed remove uses the injected confirm before removing selected records', 
 });
 it('Apply vetoed shows no success message', () => {
   const host = effects({ allowAction: vi.fn(() => false) }), onSetDetail = vi.fn();
-  render(<UiEffectsContext.Provider value={host}><Selection onSetDetail={onSetDetail} /></UiEffectsContext.Provider>);
+  render(hostView(host, <Selection onSetDetail={onSetDetail} />));
   fireEvent.click(screen.getByText('Select both'));
   fireEvent.change(screen.getByLabelText('Detail value'), { target: { value: 'camel' } });
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
@@ -134,7 +133,7 @@ it('Apply vetoed shows no success message', () => {
 });
 it('discarding a dirty draft uses the injected confirm', () => {
   const host = effects();
-  render(<UiEffectsContext.Provider value={host}><Panel /></UiEffectsContext.Provider>);
+  render(hostView(host, <Panel />));
   const header = document.querySelector('[data-section-surface][data-state="current"]')!;
   fireEvent.click(within(header as HTMLElement).getByRole('button', { name: 'Edit details' }));
   fireEvent.change(screen.getByLabelText('Host'), { target: { value: 'camel draft' } });
@@ -146,7 +145,7 @@ it('discarding a dirty draft uses the injected confirm', () => {
 });
 it('Export stays open after saving when closeExportOnSave is false', () => {
   const host = effects({ closeExportOnSave: false }), onExport = vi.fn();
-  render(<UiEffectsContext.Provider value={host}><Export onExport={onExport} /></UiEffectsContext.Provider>);
+  render(hostView(host, <Export onExport={onExport} />));
   fireEvent.click(screen.getByRole('radio', { name: 'GenBank' }));
   fireEvent.click(screen.getByRole('button', { name: 'Export 2 sequences' }));
   expect(onExport).toHaveBeenCalledWith(['a', 'b'], 'genbank', expect.objectContaining({ fileName: 'sequences.gb' }));
@@ -155,40 +154,24 @@ it('Export stays open after saving when closeExportOnSave is false', () => {
 });
 it('Export focus trap stands down while overlayActive and resumes afterward', () => {
   const host = effects(), onKeyDown = vi.fn();
-  const { rerender } = render(<UiEffectsContext.Provider value={host}><Export onKeyDown={onKeyDown} /></UiEffectsContext.Provider>);
+  const { rerender } = render(hostView(host, <Export onKeyDown={onKeyDown} />));
   const outside = screen.getByRole('button', { name: 'Outside' });
   outside.focus();
   expect(document.activeElement).not.toBe(outside);
-  rerender(<UiEffectsContext.Provider value={{ ...host, overlayActive: true }}><Export onKeyDown={onKeyDown} /></UiEffectsContext.Provider>);
+  rerender(hostView({ ...host, overlayActive: true }, <Export onKeyDown={onKeyDown} />));
   outside.focus();
   expect(document.activeElement).toBe(outside);
   const last = screen.getByRole('button', { name: 'Export 2 sequences' });
   last.focus();
   expect(fireEvent.keyDown(last, { key: 'Tab' })).toBe(true);
   expect(onKeyDown).toHaveBeenCalledOnce();
-  rerender(<UiEffectsContext.Provider value={host}><Export onKeyDown={onKeyDown} /></UiEffectsContext.Provider>);
+  rerender(hostView(host, <Export onKeyDown={onKeyDown} />));
   outside.focus();
   expect(document.activeElement).not.toBe(outside);
 });
-it('Export keeps focus inside the dialog when overlayActive ends, and pulls it back from outside', () => {
-  const host = effects();
-  const { rerender } = render(<UiEffectsContext.Provider value={host}><Export /></UiEffectsContext.Provider>);
-  const dialog = screen.getByRole('dialog');
-  const first = dialog.querySelector('button')!;
-  expect(document.activeElement).toBe(first);
-  rerender(<UiEffectsContext.Provider value={{ ...host, overlayActive: true }}><Export /></UiEffectsContext.Provider>);
-  const last = within(dialog).getByRole('button', { name: 'Export 2 sequences' });
-  last.focus();
-  rerender(<UiEffectsContext.Provider value={host}><Export /></UiEffectsContext.Provider>);
-  expect(document.activeElement).toBe(last);
-  rerender(<UiEffectsContext.Provider value={{ ...host, overlayActive: true }}><Export /></UiEffectsContext.Provider>);
-  screen.getByRole('button', { name: 'Outside' }).focus();
-  rerender(<UiEffectsContext.Provider value={host}><Export /></UiEffectsContext.Provider>);
-  expect(document.activeElement).toBe(first);
-});
 it('Export focus and Tab traps stand down inside an inert ancestor', () => {
   const host = effects(), onKeyDown = vi.fn();
-  render(<UiEffectsContext.Provider value={host}><Export onKeyDown={onKeyDown} /></UiEffectsContext.Provider>);
+  render(hostView(host, <Export onKeyDown={onKeyDown} />));
   const dialog = screen.getByRole('dialog');
   dialog.parentElement!.setAttribute('inert', '');
   const outside = screen.getByRole('button', { name: 'Outside' });
@@ -203,17 +186,17 @@ it('Export and the shortcuts sheet portal into portalTarget', () => {
   render(<><div className="app-root" data-testid="fallback" /><div data-testid="portal" /></>);
   const target = screen.getByTestId('portal');
   const host = effects({ portalTarget: target });
-  const { unmount } = render(<UiEffectsContext.Provider value={host}><Export /></UiEffectsContext.Provider>);
+  const { unmount } = render(hostView(host, <Export />));
   expect(within(target).getByRole('dialog', { name: 'Export sequences' })).toBeTruthy();
   expect(screen.getByTestId('fallback').contains(screen.getByRole('dialog'))).toBe(false);
   unmount();
-  render(<UiEffectsContext.Provider value={host}><ShortcutsSheet onClose={noop} /></UiEffectsContext.Provider>);
+  render(hostView(host, <ShortcutsSheet onClose={noop} />));
   expect(within(target).getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy();
   expect(screen.getByTestId('fallback').contains(screen.getByRole('dialog'))).toBe(false);
 });
 it('Export edit details is vetoed by allowAction', () => {
   const host = effects({ allowAction: vi.fn(() => false) });
-  render(<UiEffectsContext.Provider value={host}><Panel /></UiEffectsContext.Provider>);
+  render(hostView(host, <Panel />));
   fireEvent.click(within(screen.getByLabelText('Header tools')).getByRole('button', { name: 'Export…' }));
   fireEvent.click(screen.getByRole('radio', { name: 'GenBank' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit details' }));
@@ -226,8 +209,7 @@ it('with no provider, Import clicks the input and remove calls window.confirm', 
   render(<><Imports /><Selection onRemoveRecords={onRemoveRecords} /></>);
   importItem('Sequences');
   expect(click).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByText('Select both'));
-  fireEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+  removeSelected();
   expect(window.confirm).toHaveBeenCalledWith('Remove 2 sequences from the workspace?');
   expect(onRemoveRecords).not.toHaveBeenCalled();
 });

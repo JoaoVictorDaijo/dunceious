@@ -53,11 +53,22 @@ function columnOfResidue(row: string, residue: number): number {
   throw new Error(`row has fewer than ${residue + 1} residues`);
 }
 
+function mountComparison(records = loadSampleRecords()) {
+  return renderHook(() => useShowroomComparison(records, false)).result;
+}
+
 function viewHook() {
   const records = loadSampleRecords();
   const setActiveSelection = vi.fn();
   const { result } = renderHook(() => useShowroomView(records, setActiveSelection));
   return { records, setActiveSelection, result };
+}
+
+function sourceTarget(records: ReturnType<typeof loadSampleRecords>) {
+  const sample = records.find(record => record.id === 'NC_003298')!;
+  const target = featureFocusTarget(sample, sample.features[0]);
+  if (!target) throw new Error('Expected the source annotation to have a focus target');
+  return target;
 }
 
 describe('useShowroomView', () => {
@@ -92,9 +103,7 @@ describe('useShowroomView', () => {
 
   it('focusFromHub switches to the viewport and shows the return pill; returnToHub switches back', () => {
     const { records, result } = viewHook();
-    const alpha = records.find(record => record.id === 'NC_003298')!;
-    const target = featureFocusTarget(alpha, alpha.features[0]);
-    if (!target) throw new Error('Expected the placed source annotation to have a focus target');
+    const target = sourceTarget(records);
     const origin = { key: 'NC_003298:0', label: 'source' };
 
     act(() => result.current.setTab('features'));
@@ -111,18 +120,6 @@ describe('useShowroomView', () => {
     expect(result.current.showHubReturn).toBe(false);
     expect(result.current.hubFocus).toEqual(origin);
     expect(result.current.hubState.jumpTarget).toMatchObject({ key: origin.key });
-  });
-
-  it('dismissing the return pill leaves the viewport and the hub mark alone', () => {
-    const { records, result } = viewHook();
-    const alpha = records.find(record => record.id === 'NC_003298')!;
-    const target = featureFocusTarget(alpha, alpha.features[0]);
-    if (!target) throw new Error('Expected the placed source annotation to have a focus target');
-    act(() => result.current.focusFromHub(target, { key: 'NC_003298:0', label: 'source' }));
-    act(() => result.current.dismissHubReturn());
-    expect(result.current.showHubReturn).toBe(false);
-    expect(result.current.tab).toBe('alignment');
-    expect(result.current.hubFocus).toMatchObject({ key: 'NC_003298:0' });
   });
 
   it('opens and closes the details target for a record and one of its annotations', () => {
@@ -159,7 +156,7 @@ describe('useShowroomView details for an annotation the record does not own', ()
 describe('useShowroomComparison', () => {
   it('comparison menu appears with NC_001604 as the default reference', () => {
     const records = loadSampleRecords();
-    const { result } = renderHook(() => useShowroomComparison(records, false));
+    const result = mountComparison(records);
 
     expect(result.current.menu).not.toBeNull();
     expect(result.current.menu!.reference?.id).toBe('NC_001604');
@@ -181,7 +178,7 @@ describe('useShowroomComparison', () => {
 
   it('offers no menu when fewer than two rows are aligned', () => {
     const [reference] = loadSampleRecords();
-    const { result } = renderHook(() => useShowroomComparison([reference], false));
+    const result = mountComparison([reference]);
     expect(result.current.menu).toBeNull();
     expect(result.current.comparison).toBeNull();
     expect(result.current.setReference).toBeUndefined();

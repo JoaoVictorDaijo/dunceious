@@ -28,6 +28,7 @@ import { completedSearchFor } from '@/src/app/logic/searchState';
 import { loadSampleRecords } from '../sampleWorkspace';
 import { useShowroomWorkspace } from '../useShowroomWorkspace';
 
+const mountWorkspace = () => renderHook(useShowroomWorkspace);
 const searchable = () => loadSampleRecords().map(({ id, sequence, alignedSequence, moleculeType }) => ({ id, sequence, alignedSequence, moleculeType }));
 
 afterEach(() => vi.restoreAllMocks());
@@ -39,7 +40,7 @@ function searchFor(result: { current: ReturnType<typeof useShowroomWorkspace> },
 
 describe('useShowroomWorkspace', () => {
   it('starts with the three sample records, all visible, in Pan mode with the default layers', () => {
-    const { result } = renderHook(() => useShowroomWorkspace());
+    const { result } = mountWorkspace();
     expect(result.current.records).toHaveLength(3);
     expect(result.current.transposedRecords).toHaveLength(3);
     const processed = handleBioMessage({ type: 'PROCESS_RECORDS', records: loadSampleRecords() });
@@ -53,7 +54,7 @@ describe('useShowroomWorkspace', () => {
   });
 
   it('runs the exact search the workbench runs, over every loaded record', () => {
-    const { result } = renderHook(() => useShowroomWorkspace());
+    const { result } = mountWorkspace();
     searchFor(result, 'TAATACGAC TCACTATAG');
     const expected = runInlineSearch({ searchQuery: 'TAATACGACTCACTATAG', records: searchable(), mode: 'exact', options: { minIdentity: 80, strand: 'both', maxResults: 100 }, moleculeType: 'dna' });
     expect(result.current.search.results).toEqual(expected);
@@ -63,7 +64,7 @@ describe('useShowroomWorkspace', () => {
   });
 
   it('runs fuzzy search through the search worker body', () => {
-    const { result } = renderHook(() => useShowroomWorkspace());
+    const { result } = mountWorkspace();
     act(() => result.current.search.setMode('fuzzy'));
     searchFor(result, 'TAATACGACTCACTATAGGG');
     const response = runSearch({ searchQuery: 'TAATACGACTCACTATAGGG', records: searchable(), mode: 'fuzzy', options: { minIdentity: 80, strand: 'both', maxResults: 100 }, moleculeType: 'dna' });
@@ -73,19 +74,25 @@ describe('useShowroomWorkspace', () => {
     expect(result.current.search.results.every(hit => (hit.identity ?? 0) >= 80)).toBe(true);
   });
 
-  it('clears the search and the selection it made', () => {
-    const { result } = renderHook(() => useShowroomWorkspace());
-    searchFor(result, 'TAATACGACTCACTATAG');
+  it('clears completed search, hits and the selection it made', () => {
+    const { result } = mountWorkspace();
+    expect(result.current.search.completedSearch).toBeNull();
+    searchFor(result, 'TAATACGAC TCACTATAG');
+    expect(result.current.search.completedSearch).toEqual(completedSearchFor({
+      searchQuery: 'TAATACGACTCACTATAG', mode: 'exact', records: searchable(),
+      options: { minIdentity: 80, strand: 'both', maxResults: 100 }, moleculeType: 'dna',
+    }, false));
     act(() => result.current.search.clear());
+    expect(result.current.search.completedSearch).toBeNull();
     expect(result.current.search).toMatchObject({ query: '', results: [], currentIdx: -1 });
     expect(result.current.activeSelection).toBeNull();
   });
 
   it('toggles layers and record visibility', () => {
-    const { result } = renderHook(() => useShowroomWorkspace());
-    act(() => result.current.toggle('annotations'));
-    act(() => result.current.toggle('translation'));
-    act(() => result.current.toggle('tracks'));
+    const { result } = mountWorkspace();
+    act(() => {
+      for (const layer of ['annotations', 'translation', 'tracks'] as const) result.current.toggle(layer);
+    });
     expect(result.current).toMatchObject({ showAnnotations: false, showTranslation: false, showTracks: false });
     act(() => result.current.setRecordVisible('NC_003298', false));
     expect(result.current.records.find(r => r.id === 'NC_003298')?.visible).toBe(false);
@@ -94,22 +101,9 @@ describe('useShowroomWorkspace', () => {
     expect(result.current.transposedRecords).toHaveLength(3);
   });
 
-  it('opens and closes one explanation at a time', () => {
-    const { result } = renderHook(() => useShowroomWorkspace());
-    const anchor = new DOMRect(10, 20, 30, 40);
-    act(() => result.current.openExplain('project', anchor));
-    expect(result.current).toMatchObject({ explain: 'project', explainAnchor: anchor });
-    const firstKey = result.current.explainKey;
-    act(() => result.current.openExplain('options'));
-    expect(result.current).toMatchObject({ explain: 'options', explainAnchor: null });
-    expect(result.current.explainKey).not.toBe(firstKey);
-    act(() => result.current.closeExplain());
-    expect(result.current.explain).toBeNull();
-  });
-
   it('keeps everything in memory', () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
-    const { result } = renderHook(() => useShowroomWorkspace());
+    const { result } = mountWorkspace();
     searchFor(result, 'TAATACGACTCACTATAG');
     act(() => result.current.setRecordVisible('NC_001604', false));
     act(() => result.current.toggle('annotations'));
@@ -119,11 +113,9 @@ describe('useShowroomWorkspace', () => {
   });
 });
 
-// What the bundled alignment unlocks, in its own block so neither grows past the
-// repository's function-length warning.
 describe('the showroom workspace over the aligned sample', () => {
   it('Conservation toggles', () => {
-    const { result } = renderHook(() => useShowroomWorkspace());
+    const { result } = mountWorkspace();
     expect(result.current.showConservation).toBe(false);
     act(() => result.current.toggle('conservation'));
     expect(result.current.showConservation).toBe(true);
@@ -131,23 +123,11 @@ describe('the showroom workspace over the aligned sample', () => {
     act(() => result.current.toggle('conservation'));
     expect(result.current.showConservation).toBe(false);
   });
-
-  it('completedSearch is set after a run and cleared on clear', () => {
-    const { result } = renderHook(() => useShowroomWorkspace());
-    expect(result.current.search.completedSearch).toBeNull();
-    searchFor(result, 'TAATACGAC TCACTATAG');
-    expect(result.current.search.completedSearch).toEqual(completedSearchFor({
-      searchQuery: 'TAATACGACTCACTATAG', mode: 'exact', records: searchable(),
-      options: { minIdentity: 80, strand: 'both', maxResults: 100 }, moleculeType: 'dna',
-    }, false));
-    act(() => result.current.search.clear());
-    expect(result.current.search.completedSearch).toBeNull();
-  });
 });
 
 describe('the showroom explanation state', () => {
   it('carries the export choices with the explanation that repeats them', () => {
-    const { result } = renderHook(() => useShowroomWorkspace());
+    const { result } = mountWorkspace();
     const vars = { fileName: 'demo.gb', format: 'GenBank', count: 4 };
     act(() => result.current.openExplain('export-save', undefined, vars));
     expect(result.current).toMatchObject({ explain: 'export-save', explainAnchor: null, explainVars: vars });

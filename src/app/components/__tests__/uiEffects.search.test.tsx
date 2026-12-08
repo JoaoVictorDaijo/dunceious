@@ -21,7 +21,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@/src/app/testing/renderHarness';
-import SearchPanel, { type SearchPanelProps } from '../SearchPanel';
+import SearchPanel from '../SearchPanel';
+import { searchPanelProps } from './searchPanelFixture';
 import { SearchDetails } from '../search/SearchDetails';
 import { HitAlignment } from '../search/HitAlignment';
 import { DEFAULT_UI_EFFECTS, UiEffectsContext } from '../uiEffects';
@@ -34,41 +35,25 @@ afterEach(() => {
 
 const alignmentText = 'Query  1  ACGT  4\n          ||||\nrecord 1  ACGT  4';
 
-function panelProps(): SearchPanelProps {
-  return {
-    searchQuery: 'ACGT', onSearchQueryChange: vi.fn(), searchMode: 'fuzzy', onSearchModeChange: vi.fn(),
-    searchOptions: { minIdentity: 80, strand: 'both', maxResults: 100 }, onSearchOptionsChange: vi.fn(),
-    isSearching: false, onSearch: vi.fn(), onClearSearch: vi.fn(), searchResults: [], groupedSearchResults: {},
-    currentSearchIdx: 0, onSetCurrentIdx: vi.fn(), selectedSearchIndices: new Set(), onSetSelectedIndices: vi.fn(),
-    records: [], onSetActiveSelection: vi.fn(), onSetActiveTab: vi.fn(), onToggleRecordSelection: vi.fn(),
-    onJoinAllInRecord: vi.fn(), onJoinSelectedMatches: vi.fn(), onAnnotateMatch: vi.fn(),
-    getSequenceContext: () => ({ pre: '', match: '', post: '' }),
-  };
+function disclosure(persistOpenState?: boolean) {
+  const details = <SearchDetails mode="whole" />;
+  const { container } = render(persistOpenState === undefined ? details :
+    <UiEffectsContext.Provider value={{ ...DEFAULT_UI_EFFECTS, persistOpenState }}>{details}</UiEffectsContext.Provider>);
+  return container.querySelector('details')!;
 }
 
-it('without a provider, disclosures persist in sessionStorage', () => {
-  const setItem = vi.spyOn(Storage.prototype, 'setItem');
-  const { container } = render(<SearchDetails mode="whole" />);
-  const details = container.querySelector('details')!;
-  expect(details.open).toBe(false);
+function toggleOpen(details: HTMLDetailsElement) {
   details.open = true;
   fireEvent(details, new Event('toggle'));
-  expect(details.open).toBe(true);
-  expect(setItem).toHaveBeenCalledWith('search-section:details', '1');
-});
+}
 
 it('with persistOpenState false, no storage is touched', () => {
   sessionStorage.setItem('search-section:details', '1');
   const getItem = vi.spyOn(Storage.prototype, 'getItem');
   const setItem = vi.spyOn(Storage.prototype, 'setItem');
-  const { container } = render(<UiEffectsContext.Provider value={{ ...DEFAULT_UI_EFFECTS, persistOpenState: false }}>
-    <SearchDetails mode="whole" />
-  </UiEffectsContext.Provider>);
-  const details = container.querySelector('details')!;
+  const details = disclosure(false);
   expect(details.open).toBe(false);
-  details.open = true;
-  fireEvent(details, new Event('toggle'));
-  expect(details.open).toBe(true);
+  toggleOpen(details);
   expect(getItem).not.toHaveBeenCalled();
   expect(setItem).not.toHaveBeenCalled();
 });
@@ -96,7 +81,7 @@ it('default Copy still writes the clipboard and says Copied', async () => {
 });
 
 it('localOverride enables Local, routes the tap and shows its status', () => {
-  const props = panelProps();
+  const props = searchPanelProps();
   const onSelect = vi.fn();
   render(<SearchPanel {...props} localReady={false} localOverride={{ status: 'X', onSelect }} />);
   const local = screen.getByRole('button', { name: 'Local' }) as HTMLButtonElement;

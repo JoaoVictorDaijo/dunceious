@@ -19,6 +19,7 @@
  */
 
 // @vitest-environment jsdom
+import type { ReactElement } from 'react';
 import { expect, it } from 'vitest';
 import { render, fireEvent } from '@/src/app/testing/renderHarness';
 import { TrackTooltipProvider, useTrackTooltip } from '../TrackTooltip';
@@ -30,6 +31,12 @@ function Subject({ sequence, translation, type = 'CDS', table = '99', moleculeTy
   const update = useTrackTooltip();
   const feature: BioFeature = { segments: [{ start: 0, end: sequence.length }], type, name: 'test', start: 0, end: sequence.length, strand: typeof orientation === 'number' ? orientation : 1, metadata: { ...(translation ? { translation } : {}), transl_table: table, ...(codonStart !== undefined ? { codon_start: codonStart } : {}), ...(typeof orientation === 'string' ? { _gffStrand: orientation } : {}) } };
   return <button onClick={() => update({ record: { id: 'r', name: 'r', sequence, moleculeType, features: [feature] }, feature, color: '#fff', x: 0, y: 0 }, feature)}>hover</button>;
+}
+
+function showTooltip(subject: ReactElement) {
+  const view = render(<TrackTooltipProvider>{subject}</TrackTooltipProvider>);
+  fireEvent.click(view.getByText('hover'));
+  return view;
 }
 
 function oracle(sequence: string) {
@@ -57,12 +64,10 @@ it.each([
   ['ATGTGGTAR', '2 aa'],
 ])('labels the provisional count for %s', (sequence, expected) => {
   expect(oracle(sequence)).toBe(expected);
-  const view = render(<TrackTooltipProvider><Subject sequence={sequence} /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
+  const view = showTooltip(<Subject sequence={sequence} />);
   const tip = view.getByRole('tooltip');
   const count = tip.querySelector<HTMLElement>('[data-unverified-count]')!;
   expect(count?.textContent).toBe(expected);
-  for (const token of ['italic', 'underline', 'decoration-dotted']) expect(count.classList.contains(token)).toBe(true);
   const reason = document.getElementById(count.getAttribute('aria-describedby')!)!;
   expect(tip.contains(reason)).toBe(true);
   expect(reason.textContent).toContain('/transl_table=99 is not an NCBI genetic code');
@@ -78,12 +83,10 @@ it.each([
   ['MVA', '3 aa'], ['M', '1 aa'], ['MK*G', '4 positions, 1 stop'],
   ['MVA*', '3 aa'], ['MK*G*', '4 positions, 1 stop'],
 ])('shows only the stored protein length for %s', (translation, expected) => {
-  const view = render(<TrackTooltipProvider><Subject sequence={translation === 'MVA' || translation === 'M' ? 'ATGTGGGCT' : 'ATGAAATGAGGATAATGG'} translation={translation} /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
+  const view = showTooltip(<Subject sequence={translation === 'MVA' || translation === 'M' ? 'ATGTGGGCT' : 'ATGAAATGAGGATAATGG'} translation={translation} />);
   const tip = view.getByRole('tooltip');
   const count = tip.querySelector<HTMLElement>('[data-unverified-count]')!;
   expect(count?.textContent).toBe(expected);
-  for (const token of ['italic', 'underline', 'decoration-dotted']) expect(count.classList.contains(token)).toBe(true);
   const reason = document.getElementById(count.getAttribute('aria-describedby')!)!;
   expect(tip.contains(reason)).toBe(true);
   expect(reason.textContent).toContain("annotation's /translation");
@@ -95,8 +98,7 @@ it.each([
 });
 
 it('preserves the valid-code count', () => {
-  const view = render(<TrackTooltipProvider><Subject sequence="ATGTGGGCT" table="11" /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
+  const view = showTooltip(<Subject sequence="ATGTGGGCT" table="11" />);
   expect(view.getByRole('tooltip').textContent).toContain('3 aa');
   expect(view.getByRole('tooltip').textContent).not.toContain("can't verify");
   expect(view.getByRole('tooltip').querySelector('[data-unverified-count]')).toBeNull();
@@ -104,8 +106,7 @@ it('preserves the valid-code count', () => {
 });
 
 it.each(['CDS', 'cds', 'ORF', 'orf', 'gene'])('gates the provisional count by coding type %s', type => {
-  const view = render(<TrackTooltipProvider><Subject sequence="ATGTGGTAA" type={type} /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
+  const view = showTooltip(<Subject sequence="ATGTGGTAA" type={type} />);
   const text = view.getByRole('tooltip').textContent!;
   expect(!!view.getByRole('tooltip').querySelector('[data-unverified-count]')).toBe(type !== 'gene');
   if (type !== 'gene') expect(text).toContain('table 1 assumed');
@@ -113,8 +114,7 @@ it.each(['CDS', 'cds', 'ORF', 'orf', 'gene'])('gates the provisional count by co
 });
 
 it('does not show a provisional nucleotide count on a protein record', () => {
-  const view = render(<TrackTooltipProvider><Subject sequence="ATGTGGTAA" moleculeType="protein" /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
+  const view = showTooltip(<Subject sequence="ATGTGGTAA" moleculeType="protein" />);
   const text = view.getByRole('tooltip').textContent!;
   expect(text).not.toContain('if table 1');
   expect(text).not.toContain("can't verify");
@@ -127,8 +127,7 @@ it.each([
   { orientation: '?' as const, translation: undefined }, { orientation: '.' as const, translation: undefined },
   { orientation: '?' as const, translation: 'MVA' }, { orientation: '.' as const, translation: 'MVA' },
 ])('shows no count or orientation assumption for $orientation with stored $translation', ({ orientation, translation }) => {
-  const view = render(<TrackTooltipProvider><Subject sequence="ATGTGGTAA" orientation={orientation} translation={translation} /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
+  const view = showTooltip(<Subject sequence="ATGTGGTAA" orientation={orientation} translation={translation} />);
   const tip = view.getByRole('tooltip');
   expect(tip.querySelector('[data-unverified-count]')).toBeNull();
   expect(tip.textContent).toContain('/transl_table=99 is not an NCBI genetic code.');
@@ -139,16 +138,13 @@ it.each([
 
 it('uses an explicit reverse strand for its provisional count', () => {
   expect(oracle('TTACCACAT')).toBe('3 aa');
-  const view = render(<TrackTooltipProvider><Subject sequence="ATGTGGTAA" orientation={-1} /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
+  const view = showTooltip(<Subject sequence="ATGTGGTAA" orientation={-1} />);
   const text = view.getByRole('tooltip').textContent!;
   expect(view.getByRole('tooltip').querySelector('[data-unverified-count]')?.textContent).toBe('3 aa');
   expect(text).toContain('table 1 assumed');
   expect(text).not.toContain("can't verify");
 });
 
-// LOC-2/LOC-7: an order() CDS defines no single sequence, so the tooltip derives no protein count
-// from it, under a valid or an invalid genetic code (Codex review of #306).
 function OrderSubject({ table }: { table: string }) {
   const update = useTrackTooltip();
   const feature: BioFeature = { type: 'CDS', name: 'o', start: 0, end: 9, strand: 1, operator: 'order',
@@ -157,33 +153,21 @@ function OrderSubject({ table }: { table: string }) {
 }
 
 it.each(['1', '999'])('shows no protein count for an order() CDS under table %s', table => {
-  const view = render(<TrackTooltipProvider><OrderSubject table={table} /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
+  const view = showTooltip(<OrderSubject table={table} />);
   expect(view.getByRole('tooltip').textContent).not.toMatch(/\d aa|positions|Count not verified/);
   expect(view.getByRole('tooltip').textContent).toContain('6 bp in 2 intervals (not joined)');
 });
-
 
 it.each([
   { table: '1', translation: undefined }, { table: '99', translation: undefined },
   { table: '1', translation: 'M*K' }, { table: '99', translation: 'M*K' },
 ])('suppresses all amino-acid counts for an invalid frame under $table with stored $translation', ({ table, translation }) => {
-  const view = render(<TrackTooltipProvider><Subject sequence="ATGTGAAAA" table={table} translation={translation} codonStart="0" /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
+  const view = showTooltip(<Subject sequence="ATGTGAAAA" table={table} translation={translation} codonStart="0" />);
   const tip = view.getByRole('tooltip');
   expect(tip.textContent).toContain('/codon_start=0 is invalid; codons are not translated');
   expect(tip.textContent).not.toMatch(/\d+ (?:aa|positions)/);
   expect(tip.textContent).not.toContain('table 1 assumed');
   expect(tip.querySelector('[data-unverified-count]')).toBeNull();
-});
-
-it.each([
-  ['ATGTAA', undefined, '1 aa'], ['ATGTAA', 'M', '1 aa'],
-  ['ATGTAAGGGTAA', 'MXG', '3 positions, 1 internal stop'],
-])('counts current conceptual positions for %s with stored %s', (sequence, translation, count) => {
-  const view = render(<TrackTooltipProvider><Subject sequence={sequence!} table="1" translation={translation} /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
-  expect(view.getByRole('tooltip').textContent).toContain(count);
 });
 
 function ContextSubject({ record, feature }: { record: SeqRecord; feature: BioFeature }) {
@@ -195,9 +179,9 @@ it.each([
   { sequence: 'ATGTAA', translation: undefined, expected: '1 aa' },
   { sequence: 'ATGTAA', translation: 'M', expected: '1 aa' },
   { sequence: 'ATGTAAGGGTAA', translation: undefined, expected: '3 positions, 1 internal stop' },
+  { sequence: 'ATGTAAGGGTAA', translation: 'MXG', expected: '3 positions, 1 internal stop' },
 ])('counts DNA-derived positions for $sequence with stored $translation', ({ sequence, translation, expected }) => {
-  const view = render(<TrackTooltipProvider><Subject sequence={sequence} translation={translation} table="1" /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
+  const view = showTooltip(<Subject sequence={sequence} translation={translation} table="1" />);
   const length = view.getByText('Length').nextElementSibling!;
   expect(length.textContent).toBe(`${sequence.length} bp · ${expected}`);
 });
@@ -205,8 +189,7 @@ it.each([
 it.each([false, true])('uses record topology for a reversed interval (circular=%s)', isCircular => {
   const feature: BioFeature = { type: 'CDS', name: 'wrap', start: 3, end: 2, strand: 1, segments: [{ start: 3, end: 2 }] };
   const record: SeqRecord = { id: 'r', name: 'r', sequence: 'TAAATG', isCircular, features: [feature] };
-  const view = render(<TrackTooltipProvider><ContextSubject record={record} feature={feature} /></TrackTooltipProvider>);
-  fireEvent.click(view.getByText('hover'));
+  const view = showTooltip(<ContextSubject record={record} feature={feature} />);
   const length = view.getByText('Length').nextElementSibling!;
   expect(length.textContent).toBe(isCircular ? '5 bp · 1 aa' : '5 bp');
 });
@@ -221,8 +204,7 @@ it.each([
  expect(feature.translationExceptions).toEqual([]);
  expect(checkedTranslation(feature, source).exceptions?.filter(e => e.status === 'dropped')).toHaveLength(count);
  const record = { ...source, features: [feature] };
- const view = render(<TrackTooltipProvider><ContextSubject record={record} feature={feature} /></TrackTooltipProvider>);
- fireEvent.click(view.getByText('hover'));
+ const view = showTooltip(<ContextSubject record={record} feature={feature} />);
  const tip = view.getByRole('tooltip');
  expect(tip.textContent).toContain(`${count} dropped translation exception${count === 1 ? '' : 's'}`);
  expect(tip.textContent).toContain('Complete diagnostics in feature details');

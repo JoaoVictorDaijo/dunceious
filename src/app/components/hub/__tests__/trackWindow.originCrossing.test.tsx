@@ -29,15 +29,15 @@ import HubList from '../HubList';
 import HubIndex from '../HubIndex';
 import { createTrackWindow } from '../trackWindow';
 
-it.each(['polymerase', 'envelope'])('encloses both ends when the only visible row is %s', query => {
+function Subject({ query }: { query: string }) {
+  const state = useHubState();
   const record = createOriginCrossingRecord();
-  function Subject() {
-    const state = useHubState();
-    const filters = { ...state.filters, query };
-    const items = buildSequenceSections([record], filters, { grouped: false }, 'load');
-    return <><HubIndex records={[record]} state={state} /><HubList items={items} kind="sequences" state={state} height={500} /></>;
-  }
-  const { container } = render(<Subject />);
+  const items = buildSequenceSections([record], { ...state.filters, query }, { grouped: false }, 'load');
+  return <><HubIndex records={[record]} state={state} /><HubList items={items} kind="sequences" state={state} height={500} /></>;
+}
+
+it.each(['polymerase', 'envelope'])('encloses both ends when the only visible row is %s', query => {
+  const { container } = render(<Subject query={query} />);
   expect(screen.getByLabelText(`Select annotation ${query} on J02442`)).toBeTruthy();
   const bands = [...container.querySelectorAll<HTMLElement>('[data-track-window]')];
   expect(bands.length).toBeGreaterThanOrEqual(2);

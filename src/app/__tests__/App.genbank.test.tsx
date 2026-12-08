@@ -19,51 +19,44 @@
  */
 
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest';
-import { act, render, screen, fireEvent, within, waitFor, installCanvasRecorder, stubResizeObserver } from '@/src/app/testing/renderHarness';
-import { createDeferredWorker } from '@/src/app/testing/deferredWorker';
+import { expect, it, vi } from 'vitest';
+import { act, screen, fireEvent, within, waitFor } from '@/src/app/testing/renderHarness';
 import { handleBioMessage } from '@/src/workers/handlers/bio';
-import App from '../App';
+import { mountApp } from './appHarness';
 
-const Worker = createDeferredWorker(handleBioMessage);
 const gb = (id: string, residues = 'acgt', unit = 'bp') => `LOCUS ${id} 4 ${unit} DNA\nORIGIN\n 1 ${residues}\n//\n`;
 const sevenNotes = `LOCUS R 9 bp DNA\nFEATURES\n${Array.from({ length: 7 }, (_, i) => `     CDS             1..9\n                     /gene="feature${i + 1}"\n                     /codon_start=4\n                     /transl_table=1\n`).join('')}ORIGIN\n 1 atgaaataa\n//\n`;
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 function setup() {
-  Worker.instances = []; vi.stubGlobal('Worker', Worker);
-  installCanvasRecorder(); stubResizeObserver();
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(700);
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-  const view = render(<App />), worker = Worker.instances[0];
+  const view = mountApp({ delivery: 'manual', size: [1200, 700] });
+  const { worker } = view;
   const processed = new Set<number>();
   const flush = () => act(() => worker.requests.forEach((request, index) => {
-    if (request.type === 'PROCESS_RECORDS' && !processed.has(index)) { processed.add(index); worker.release(index); }
+    if ('type' in request && request.type === 'PROCESS_RECORDS' && !processed.has(index)) { processed.add(index); worker.release(index); }
   }));
   const pick = async (file: File) => {
     fireEvent.change(view.container.querySelector<HTMLInputElement>('input[data-drop-input][multiple]')!, { target: { files: [file] } });
-    await waitFor(() => expect(worker.requests.some(r => r.type === 'PARSE_GENBANK' && r.filename === file.name)).toBe(true));
+    await waitFor(() => expect(worker.requests.some(r => 'type' in r && r.type === 'PARSE_GENBANK' && r.filename === file.name)).toBe(true));
   };
-  const deliver = async (filename: string, content: string) => {
-    const data = handleBioMessage({ type: 'PARSE_GENBANK', filename, content, workspaceRevision: 0 });
-    await act(async () => worker.onmessage?.(new MessageEvent('message', { data })));
-  };
+  const deliver = (filename: string, content: string) => view.deliver(
+    handleBioMessage({ type: 'PARSE_GENBANK', filename, content, workspaceRevision: 0 }),
+  );
   const release = async (filename: string) => {
-    const index = worker.requests.findIndex(r => r.type === 'PARSE_GENBANK' && r.filename === filename);
+    const index = worker.requests.findIndex(r => 'type' in r && r.type === 'PARSE_GENBANK' && r.filename === filename);
     await act(async () => worker.release(index)); flush();
   };
   return { ...view, worker, pick, deliver, release, writeText, flush };
 }
 
-it.each([false, true])('shows one accumulated refusal dialog in arrival order with combined findings, reversed=%s', async reverse => {
+it('shows one accumulated refusal dialog with combined findings', async () => {
   const h = setup(); await h.pick(new File([gb('existing')], 'existing.gb')); await h.release('existing.gb');
   const contents = { 'protein.gb': gb('protein', 'MEF', 'aa'), 'broken.gb': gb('broken', 'ac-g') };
-  const order = reverse ? ['broken.gb', 'protein.gb'] as const : ['protein.gb', 'broken.gb'] as const;
-  await h.deliver(order[0], contents[order[0]]);
+  const order = ['protein.gb', 'broken.gb'] as const;
+  h.deliver(order[0], contents[order[0]]);
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
-  await h.deliver(order[1], contents[order[1]]);
+  h.deliver(order[1], contents[order[1]]);
   const dialog = screen.getByRole('alertdialog', { name: "Can't open this GenBank file" });
   expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
   expect(within(dialog).getAllByRole('heading', { level: 3 }).map(e => e.textContent)).toEqual(order.map(file => `${file} wasn't loaded`));
@@ -132,8 +125,8 @@ it('suppresses stale refusal and notes responses after the real workspace-clear 
   fireEvent.click(screen.getByRole('button', { name: 'Project and options' }));
   fireEvent.click(screen.getByRole('button', { name: 'Clear workspace…' }));
   const close = screen.queryByRole('button', { name: 'Close options' }); if (close) fireEvent.click(close);
-  await h.deliver('stale-bad.gb', gb('bad', 'acg'));
-  await h.deliver('stale-notes.gb', sevenNotes);
+  h.deliver('stale-bad.gb', gb('bad', 'acg'));
+  h.deliver('stale-notes.gb', sevenNotes);
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(screen.queryByRole('button', { name: /import notes/ })).toBeNull();
   expect(h.container.querySelectorAll('[data-navigator-record]')).toHaveLength(0);

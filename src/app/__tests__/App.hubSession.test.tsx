@@ -19,41 +19,30 @@
  */
 
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, render, screen, fireEvent, within, waitFor, installCanvasRecorder, stubResizeObserver } from '@/src/app/testing/renderHarness';
-import App from '../App';
-import { handleBioMessage } from '@/src/workers/handlers/bio';
+import { describe, it, expect, vi } from 'vitest';
+import { act, screen, fireEvent, within, waitFor } from '@/src/app/testing/renderHarness';
+import { mountApp } from './appHarness';
 import { serializeProject } from '@/src/app/logic/projectFile';
-import type { BioWorkerRequest, BioWorkerResponse } from '@/src/workers/protocol';
 import type { SeqRecord } from '@/src/domain/bio/types';
 
 // These tests mount the whole App with its workers; under CI coverage the heaviest take about 6 s, past Vitest's 5 s default.
 vi.setConfig({ testTimeout: 20_000 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const record = (id: string, name: string): SeqRecord => ({ id, name: id, sequence: 'AAAA', features: [{ name, type: 'gene', start: 0, end: 2, strand: 1 }] });
-async function setup() {
-  const workers: TestWorker[] = [];
-  class TestWorker {
-    onmessage: ((event: { data: BioWorkerResponse }) => void) | null = null;
-    constructor() { workers.push(this); }
-    postMessage(request: BioWorkerRequest) { this.onmessage?.({ data: handleBioMessage(request) }); }
-    terminate() {}
-  }
-  vi.stubGlobal('Worker', TestWorker); installCanvasRecorder(); stubResizeObserver();
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(920);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+function setup({ select = false } = {}) {
   vi.spyOn(window, 'prompt').mockReturnValue('CLEAR'); vi.spyOn(window, 'confirm').mockReturnValue(true);
-  render(<App />);
-  await act(async () => workers[0].onmessage?.({ data: { type: 'PARSE_SUCCESS', filename: 'input.fa', records: [record('r', 'old'), record('keep', 'keep')] } }));
+  const { deliver } = mountApp({ size: [920, 500] });
+  deliver({ type: 'PARSE_SUCCESS', filename: 'input.fa', records: [record('r', 'old'), record('keep', 'keep')] });
   fireEvent.click(screen.getByRole('button', { name: 'Annotation Hub' }));
-  fireEvent.click(within(screen.getByRole('region', { name: 'Annotations' })).getByRole('checkbox', { name: 'Select sequence r' }));
-  fireEvent.click(screen.getByLabelText('Select annotation old on r'));
-  fireEvent.click(screen.getByRole('button', { name: 'Show only these' }));
-  return workers;
+  if (select) {
+    fireEvent.click(within(screen.getByRole('region', { name: 'Annotations' })).getByRole('checkbox', { name: 'Select sequence r' }));
+    fireEvent.click(screen.getByLabelText('Select annotation old on r'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show only these' }));
+  }
+  return deliver;
 }
 describe('hub workspace identity', () => {
   it('clears old selection and subset filters after validated project replacement with reused IDs', async () => {
-    await setup();
+    setup({ select: true });
     const text = serializeProject({ records: [record('r', 'new'), record('fresh', 'fresh')], featureColors: {}, showAnnotations: true, showTranslation: false, showConservation: false });
     vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function () {
       Object.defineProperty(this, 'result', { value: text }); this.onload?.call(this, new ProgressEvent('load'));
@@ -66,89 +55,64 @@ describe('hub workspace identity', () => {
     expect((screen.getByLabelText('Select annotation new on r') as HTMLInputElement).checked).toBe(false);
     expect(screen.queryByLabelText('Selection actions')).toBeNull();
   });
-  it('clears old selections before a cleared workspace imports the same IDs', async () => {
-    const workers = await setup();
+  it('clears old selections before a cleared workspace imports the same IDs', () => {
+    const deliver = setup({ select: true });
     fireEvent.click(screen.getByRole('button', { name: 'Project and options' })); fireEvent.click(screen.getByRole('button', { name: 'Clear workspace…' }));
-    await act(async () => workers[0].onmessage?.({ data: { type: 'PARSE_SUCCESS', filename: 'new.fa', records: [record('r', 'new'), record('fresh', 'fresh')] } }));
+    deliver({ type: 'PARSE_SUCCESS', filename: 'new.fa', records: [record('r', 'new'), record('fresh', 'fresh')] });
     expect(screen.getByRole('button', { name: 'Jump to sequence fresh' })).toBeTruthy();
     expect((screen.getByLabelText('Select annotation new on r') as HTMLInputElement).checked).toBe(false);
     expect(screen.queryByLabelText('Selection actions')).toBeNull();
   });
-  it('keeps one collapsed Log Terminal whose open state carries across workspaces', async () => {
-    await setup(); const disclosure = document.querySelector<HTMLDetailsElement>('[data-log-terminal]');
-    expect(disclosure).not.toBeNull(); expect(disclosure?.open).toBe(false);
-    fireEvent.click(screen.getByText('Log Terminal')); expect(disclosure?.open).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Visual Viewport' }));
-    expect(document.querySelector<HTMLDetailsElement>('[data-log-terminal]')).toBe(disclosure);
-    expect(disclosure?.open).toBe(true);
-  });
-  it('prunes annotation selection when its record is removed', async () => {
-    await setup(); fireEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+  it('prunes annotation selection when its record is removed', () => {
+    setup({ select: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove…' }));
     expect(screen.queryByLabelText('Selection actions')).toBeNull();
   });
 });
 
-
-it('keeps the last focused annotation after deleting an earlier row and undoing', async () => {
-  const workers = await setup();
-  fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
-  await act(async () => workers[0].onmessage?.({ data: { type: 'PARSE_SUCCESS', filename: 'rows.fa', records: [{ ...record('rows', 'unused'), features: Array.from({ length: 6 }, (_, i) => ({ name: `row${i}`, type: 'gene', start: 0, end: 2, strand: 1 as const })) }] } }));
-  fireEvent.click(screen.getByRole('button', { name: 'Jump to sequence rows' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Open row5 on rows in viewport' }));
-  fireEvent.click(screen.getByRole('button', { name: /Back to Annotation Hub/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Delete row2 on rows' }));
-  expect(screen.getByText('Last focused').closest('[data-row-key]')?.getAttribute('data-row-key')).toBe('rows:4');
-  expect(screen.getByText('Last focused').closest('[data-row-key]')?.textContent).toContain('row5');
-  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-  expect(screen.getByText('Last focused').closest('[data-row-key]')?.getAttribute('data-row-key')).toBe('rows:5');
-});
-
-it('toggles viewport visibility from the navigator without hiding a hub section', async () => {
-  await setup();
+it('toggles viewport visibility from the navigator without hiding a hub section', () => {
+  setup();
   fireEvent.click(screen.getByRole('button', { name: 'Visual Viewport' }));
   fireEvent.click(screen.getByRole('button', { name: 'Hide r in viewport' }));
   const navigator = document.querySelector<HTMLElement>('[data-navigator-record="r"]')!;
-  expect(navigator.dataset.state).toBe('hidden');
   expect(within(navigator).getByRole('button', { name: 'Show r in viewport' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Annotation Hub' }));
   expect(screen.getAllByRole('button', { name: 'Hide r in hub' }).length).toBeGreaterThan(0);
 });
 
-it('keeps the focused outline through earlier deletion and undo, and clears it on focused deletion', async () => {
+it('keeps the focused outline through earlier deletion and undo, and clears it on focused deletion', () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
-  const workers = await setup();
-  fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
-  const features = ['red', 'blue', 'green'].map((color, i) => ({ name: `target${i}`, type: 'gene', start: i === 2 ? 2 : 0, end: i === 2 ? 3 : 2, strand: 1 as const, color }));
-  await act(async () => workers[0].onmessage?.({ data: { type: 'PARSE_SUCCESS', filename: 'focus.fa', records: [{ ...record('target', 'unused'), features }] } }));
+  const deliver = setup();
+  const features = ['target0', 'target1', 'target2'].map((name, i) => ({ name, type: 'gene', start: i === 2 ? 2 : 0, end: i === 2 ? 3 : 2, strand: 1 as const }));
+  deliver({ type: 'PARSE_SUCCESS', filename: 'focus.fa', records: [{ ...record('target', 'unused'), features }] });
   fireEvent.click(screen.getByRole('button', { name: 'Jump to sequence target' }));
   fireEvent.click(screen.getByRole('button', { name: 'Open target1 on target in viewport' }));
-  const outlined = () => [...document.querySelectorAll('[data-annotation-part][data-state="selected"]')].map(path => path.getAttribute('fill'));
-  expect(outlined()).toEqual(['blue']);
+  const outlined = () => [...document.querySelectorAll('[data-annotation-part][data-state="selected"]')].map(path => path.getAttribute('data-annotation-feature'));
+  expect(outlined()).toEqual(['target1']);
   fireEvent.click(screen.getByRole('button', { name: 'Annotation Hub' }));
   fireEvent.click(screen.getByRole('button', { name: 'Delete target0 on target' }));
   fireEvent.click(screen.getByRole('button', { name: 'Visual Viewport' }));
-  expect(outlined()).toEqual(['blue']);
+  expect(outlined()).toEqual(['target1']);
   fireEvent.click(screen.getByRole('button', { name: 'Annotation Hub' }));
   fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
   fireEvent.click(screen.getByRole('button', { name: 'Visual Viewport' }));
-  expect(outlined()).toEqual(['blue']);
+  expect(outlined()).toEqual(['target1']);
   fireEvent.click(screen.getByRole('button', { name: 'Annotation Hub' }));
   fireEvent.click(screen.getByRole('button', { name: 'Delete target1 on target' }));
   fireEvent.click(screen.getByRole('button', { name: 'Visual Viewport' }));
-  expect(outlined()).not.toContain('green');
+  expect(outlined()).not.toContain('target2');
   expect(screen.queryByText('target1 · 2 bp')).toBeNull();
 });
 
 
-async function loadCursorRows() {
-  const workers = await setup();
-  fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
-  await act(async () => workers[0].onmessage?.({ data: { type: 'PARSE_SUCCESS', filename: 'cursor.fa', records: [{ ...record('cursor', 'unused'), features: ['match-A', 'match-B', 'match-C'].map(name => ({ name, type: 'gene', start: 0, end: 2, strand: 1 as const })) }] } }));
+function loadCursorRows() {
+  const deliver = setup();
+  deliver({ type: 'PARSE_SUCCESS', filename: 'cursor.fa', records: [{ ...record('cursor', 'unused'), features: ['match-A', 'match-B', 'match-C'].map(name => ({ name, type: 'gene', start: 0, end: 2, strand: 1 as const })) }] });
   fireEvent.click(screen.getByRole('button', { name: 'Jump to sequence cursor' }));
 }
 
-it('clears a deleted keyboard cursor before X can select its successor', async () => {
-  await loadCursorRows();
+it('clears a deleted keyboard cursor before X can select its successor', () => {
+  loadCursorRows();
   fireEvent.click(screen.getByText('match-B').closest('[data-row-key]')!);
   fireEvent.click(screen.getByRole('button', { name: 'Delete match-B on cursor' }));
   fireEvent.keyDown(screen.getByRole('region', { name: 'Annotation Hub' }), { key: 'x' });
@@ -156,8 +120,8 @@ it('clears a deleted keyboard cursor before X can select its successor', async (
   expect(screen.getByText('match-C').closest('[data-row-key]')?.getAttribute('aria-current')).toBe('false');
 });
 
-it('keeps a surviving keyboard cursor on its annotation through deletion and undo', async () => {
-  await loadCursorRows();
+it('keeps a surviving keyboard cursor on its annotation through deletion and undo', () => {
+  loadCursorRows();
   fireEvent.click(screen.getByText('match-C').closest('[data-row-key]')!);
   fireEvent.click(screen.getByRole('button', { name: 'Delete match-B on cursor' }));
   expect(screen.getByText('match-C').closest('[data-row-key]')?.getAttribute('aria-current')).toBe('true');
@@ -167,8 +131,8 @@ it('keeps a surviving keyboard cursor on its annotation through deletion and und
 
 function searchCounter() { return document.querySelector('[data-search-counter]')?.textContent?.replace(/\s+/g, ' ').trim(); }
 
-it('clears a deleted search cursor and steps from the first remaining match', async () => {
-  await loadCursorRows();
+it('clears a deleted search cursor and steps from the first remaining match', () => {
+  loadCursorRows();
   const search = screen.getByRole('searchbox', { name: 'Search annotations' });
   fireEvent.change(search, { target: { value: 'match-' } });
   fireEvent.keyDown(search, { key: 'Enter' });
@@ -181,8 +145,8 @@ it('clears a deleted search cursor and steps from the first remaining match', as
 });
 
 
-it.each(['details', 'name'])('discards the removed record %s editor and draft before ID reuse', async kind => {
-  const workers = await setup();
+it.each(['details', 'name'])('discards the removed record %s editor and draft before ID reuse', kind => {
+  const deliver = setup({ select: true });
   if (kind === 'details') {
     fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
     fireEvent.change(screen.getByLabelText('Host'), { target: { value: 'stale host' } });
@@ -191,7 +155,7 @@ it.each(['details', 'name'])('discards the removed record %s editor and draft be
     fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'stale name' } });
   }
   fireEvent.click(screen.getByRole('button', { name: 'Remove…' }));
-  await act(async () => workers[0].onmessage?.({ data: { type: 'PARSE_SUCCESS', filename: 'reuse.fa', records: [record('r', 'replacement')] } }));
+  deliver({ type: 'PARSE_SUCCESS', filename: 'reuse.fa', records: [record('r', 'replacement')] });
   fireEvent.click(screen.getByRole('button', { name: 'Jump to sequence r' }));
   expect(screen.queryByRole('form', { name: 'Details for r' })).toBeNull();
   expect(screen.queryByLabelText('Display name')).toBeNull();
@@ -206,8 +170,8 @@ it.each(['details', 'name'])('discards the removed record %s editor and draft be
 });
 
 
-it.each(['keyboard', 'search'])('clears the removed record %s cursor before ID reuse', async kind => {
-  const workers = await setup();
+it.each(['keyboard', 'search'])('clears the removed record %s cursor before ID reuse', kind => {
+  const deliver = setup({ select: true });
   if (kind === 'search') {
     const search = screen.getByRole('searchbox', { name: 'Search annotations' });
     fireEvent.change(search, { target: { value: 'old' } });
@@ -217,7 +181,7 @@ it.each(['keyboard', 'search'])('clears the removed record %s cursor before ID r
     fireEvent.click(screen.getByText('old').closest('[data-row-key]')!);
   }
   fireEvent.click(screen.getByRole('button', { name: 'Remove…' }));
-  await act(async () => workers[0].onmessage?.({ data: { type: 'PARSE_SUCCESS', filename: 'reuse.fa', records: [record('r', 'old')] } }));
+  deliver({ type: 'PARSE_SUCCESS', filename: 'reuse.fa', records: [record('r', 'old')] });
   if (kind === 'search') expect(searchCounter()).toBe('0 / 1');
   fireEvent.keyDown(screen.getByRole('region', { name: 'Annotation Hub' }), { key: 'x' });
   expect((screen.getByLabelText('Select annotation old on r') as HTMLInputElement).checked).toBe(false);

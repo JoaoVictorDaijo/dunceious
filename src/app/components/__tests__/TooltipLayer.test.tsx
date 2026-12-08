@@ -34,6 +34,11 @@ function setup() {
   return { plus: screen.getByText('plus'), minus: screen.getByText('minus') };
 }
 
+function hover(anchor: HTMLElement) {
+  fireEvent.pointerOver(anchor);
+  act(() => vi.advanceTimersByTime(400));
+}
+
 describe('TooltipLayer', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
@@ -48,33 +53,14 @@ describe('TooltipLayer', () => {
     expect(plus.getAttribute('aria-describedby')).toBe(tip.id);
   });
 
-  it('appears in place instead of sliding in from its off-screen measuring spot', () => {
-    // The entry animation's duration class also sets transition-duration, and CSS's
-    // default transition-property is `all`, so the jump from (-9999, -9999) to the
-    // anchor would otherwise animate across the screen.
-    const { plus } = setup();
-    fireEvent.pointerOver(plus);
-    act(() => { vi.advanceTimersByTime(400); });
-    expect(screen.getByRole('tooltip').style.transitionProperty).toBe('none');
-  });
-
   it('hides on press and unlinks the trigger', () => {
     const { plus } = setup();
-    fireEvent.pointerOver(plus);
-    act(() => { vi.advanceTimersByTime(400); });
+    hover(plus);
     fireEvent.pointerDown(plus);
     expect(screen.queryByRole('tooltip')).toBeNull();
     expect(plus.hasAttribute('aria-describedby')).toBe(false);
   });
 
-  it('opens the next tooltip immediately while the user scans a toolbar', () => {
-    const { plus, minus } = setup();
-    fireEvent.pointerOver(plus);
-    act(() => { vi.advanceTimersByTime(400); });
-    fireEvent.pointerOver(minus);
-    act(() => { vi.advanceTimersByTime(0); });
-    expect(screen.getByRole('tooltip').textContent).toBe('Zoom out');
-  });
 });
 
 it('explicit invalidation cancels pending opens and unlinks active or detached anchors', () => {

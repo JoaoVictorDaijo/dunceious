@@ -28,9 +28,15 @@ const notices = [
   { token: 2, fileName: 'second.fa', records: [{ id: 'other', removed: 12 }] },
 ];
 
+function showNotice() {
+  const onClose = vi.fn();
+  render(<GapRemovalNotice notices={notices} onClose={onClose} onLoad={vi.fn()} />);
+  return onClose;
+}
+
 describe('GapRemovalNotice', () => {
   it('previews the first file and its gap counts, explains the rule and shows queue size', () => {
-    render(<GapRemovalNotice notices={notices} onClose={vi.fn()} onLoad={vi.fn()} />);
+    showNotice();
     const dialog = screen.getByRole('alertdialog', { name: 'Remove alignment gaps?' });
     const text = dialog.textContent ?? '';
     expect(text).toContain('first.fa');
@@ -44,8 +50,7 @@ describe('GapRemovalNotice', () => {
   });
 
   it('closes from the button and from Escape', () => {
-    const onClose = vi.fn();
-    render(<GapRemovalNotice notices={notices} onClose={onClose} onLoad={vi.fn()} />);
+    const onClose = showNotice();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Load without gaps' }));
     fireEvent.click(screen.getByRole('button', { name: "Don't load" }));
     const windowEscape = vi.fn();

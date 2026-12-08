@@ -22,12 +22,19 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { render, screen, fireEvent, act } from '@/src/app/testing/renderHarness';
-import RecordDetailsModal from '../RecordDetailsModal';
+import RecordDetailsModal, { type RecordDetailsModalProps } from '../RecordDetailsModal';
 import { UiEffectsContext, DEFAULT_UI_EFFECTS } from '../uiEffects';
 import { parseGenBank } from '@/src/core/genbank';
 import { checkTranslation } from '@/src/domain/bio/translation';
 import type { BioFeature, SeqRecord } from '@/src/domain/bio/types';
 
+const noop = () => {};
+
+function Details(props: Pick<RecordDetailsModalProps, 'record' | 'feature'> & Partial<RecordDetailsModalProps>) {
+  return <RecordDetailsModal onClose={noop} onFocusFeature={noop} onExportRecord={noop} onCopyLog={noop} {...props} />;
+}
+
+const field = (name: string) => screen.getByText(name, { selector: 'label' }).nextElementSibling?.textContent;
 const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
 const caption = () => document.querySelector('[data-sequence-caption]')?.textContent;
 const lengths = () => document.querySelector('[data-feature-lengths]')?.textContent?.replace(/^Length/, '').replace(/\s+/g, ' ').replace(/ (?=\d+ (bp|aa) region)/, '');
@@ -38,8 +45,8 @@ describe('RecordDetailsModal biological coordinates', () => {
       features: [{ type: 'gene', name: 'joined', start: 0, end: 8, strand: 1,
         segments: [{ start: 0, end: 3 }, { start: 4, end: 8 }] }] };
     const onFocusFeature = vi.fn();
-    render(<RecordDetailsModal record={record} feature={record.features[0]} onClose={() => {}}
-      onFocusFeature={onFocusFeature} onExportRecord={() => {}} onCopyLog={() => {}} />);
+    render(<Details record={record} feature={record.features[0]}
+      onFocusFeature={onFocusFeature} />);
     expect(lengths()).toBe('7 bp feature sequence · sum of 2 location intervals8 bp region spanned · 1..8');
     fireEvent.click(screen.getByText(/Focus/));
     expect(onFocusFeature).toHaveBeenCalledWith({ recordId: 'r', featureIndex: 0, start: 2, end: 16, label: 'joined', length: 7, lengthText: '7 bp' });
@@ -50,8 +57,7 @@ it('offers query bases only for a hit, shows staleness and removes search detail
   const provenance = { v: 1, query: 'AC', mode: 'whole', alphabet: 'nucleotide', params: {}, strand: 1, cigar: '2=', span: { start: 0, end: 2, strand: 1 }, appVersion: '3.4.0', createdAt: '2026-10-16', exportNote: false };
   const feature = { name: 'hit', type: 'misc_feature', start: 0, end: 3, strand: 1 as const, metadata: { _searchHit: JSON.stringify(provenance) } };
   const remove = vi.fn(); const mode = vi.fn();
-  render(<RecordDetailsModal record={{ id: 'r', name: 'r', sequence: 'ACG', features: [feature] }} feature={feature}
-    onClose={vi.fn()} onFocusFeature={vi.fn()} onExportRecord={vi.fn()} onCopyLog={vi.fn()} onSetBasesMode={mode} onRemoveSearchDetails={remove} />);
+  render(<Details record={{ id: 'r', name: 'r', sequence: 'ACG', features: [feature] }} feature={feature} onSetBasesMode={mode} onRemoveSearchDetails={remove} />);
   expect(screen.getByText("The search alignment no longer matches this annotation's region.")).toBeTruthy();
   expect(screen.getByRole('option', { name: 'Query aligned to record' }).hasAttribute('disabled')).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Remove search details' }));
@@ -59,8 +65,7 @@ it('offers query bases only for a hit, shows staleness and removes search detail
 });
 it.each(['join', 'order'] as const)('keeps %s() annotations with several intervals on record bases only', operator => {
   const feature = { name: 'parts', type: 'misc_feature', start: 0, end: 3, strand: 1 as const, operator, segments: [{ start: 0, end: 1 }, { start: 2, end: 3 }] };
-  render(<RecordDetailsModal record={{ id: 'r', name: 'r', sequence: 'ACG', features: [feature] }} feature={feature}
-    onClose={vi.fn()} onFocusFeature={vi.fn()} onExportRecord={vi.fn()} onCopyLog={vi.fn()} onSetBasesMode={vi.fn()} />);
+  render(<Details record={{ id: 'r', name: 'r', sequence: 'ACG', features: [feature] }} feature={feature} onSetBasesMode={vi.fn()} />);
   expect(screen.queryByRole('option', { name: 'Query aligned to record' })).toBeNull();
   expect(screen.getByText("The query layer isn't available for annotations with more than one interval.")).toBeTruthy();
 });
@@ -76,8 +81,7 @@ function open(record: SeqRecord, feature: BioFeature) {
   const copyText = vi.fn().mockResolvedValue(true);
   const onCopyLog = vi.fn();
   render(<UiEffectsContext.Provider value={{ ...DEFAULT_UI_EFFECTS, copyText }}>
-    <RecordDetailsModal record={record} feature={feature} onClose={vi.fn()} onFocusFeature={vi.fn()}
-      onExportRecord={vi.fn()} onCopyLog={onCopyLog} />
+    <Details record={record} feature={feature} onCopyLog={onCopyLog} />
   </UiEffectsContext.Provider>);
   const sequence = () => document.querySelector('[data-feature-sequence]')?.textContent?.toUpperCase();
   return { copyText, onCopyLog, sequence };
@@ -124,7 +128,6 @@ describe('RecordDetailsModal sequence views', () => {
     expect(sequence()).toBe('TGTTACCTAGGGC');
     expect(lengths()).toBe('6 bp in 2 intervals (not joined)13 bp region spanned · 1..13');
     expect(caption()).toMatch(/^order\(\) location: INSDC gives the order of these 2 intervals but does not imply they form one sequence/);
-    expect(screen.getByText('order() location:').className).toContain('text-amber-700');
     expect(screen.getByRole('button', { name: /Copy region \(13 bp\)/ })).toBeTruthy();
   });
 
@@ -158,8 +161,7 @@ describe('RecordDetailsModal sequence views', () => {
     const provenance = { v: 1, query: 'GGGC', mode: 'whole', alphabet: 'nucleotide', params: {}, strand: -1, cigar: '4=', span: { start: 2, end: 6, strand: -1 }, appVersion: '3.7.3', createdAt: '2026-10-23', exportNote: false };
     const feature: BioFeature = { name: 'hit', type: 'misc_feature', start: 2, end: 6, strand: -1, metadata: { _searchHit: JSON.stringify(provenance) } };
     const record: SeqRecord = { id: 'r', name: 'r', sequence: 'AAGCCCTT', features: [feature] };
-    render(<RecordDetailsModal record={record} feature={feature} onClose={vi.fn()} onFocusFeature={vi.fn()}
-      onExportRecord={vi.fn()} onCopyLog={vi.fn()} onSetBasesMode={vi.fn()} onRemoveSearchDetails={vi.fn()} />);
+    render(<Details record={record} feature={feature} onSetBasesMode={vi.fn()} onRemoveSearchDetails={vi.fn()} />);
     // Record bases 3..6 are GCCC; on the reverse strand they read GGGC, the query.
     expect(document.querySelector('[data-feature-sequence]')?.textContent).toBe('GGGC');
     expect(screen.getByRole('option', { name: 'Query aligned to record' }).hasAttribute('disabled')).toBe(false);
@@ -196,7 +198,6 @@ describe('RecordDetailsModal edge captions and controls', () => {
     expect(caption()).toBe('Sequence defined by the location: bases 2..5. The feature gives no strand, so its bases read 5′ → 3′ as the record is written.');
   });
 
-  const locus = () => Array.from(document.querySelectorAll('label')).find(l => l.textContent === 'Locus')?.nextElementSibling?.textContent;
 
   it('names a zero-length location as a site between two bases', () => {
     // start 2, end 2 (0-based, half-open) is the site between bases 2 and 3: INSDC 2^3.
@@ -204,7 +205,7 @@ describe('RecordDetailsModal edge captions and controls', () => {
     open({ id: 'r', name: 'r', sequence: 'ACGT', features: [feature] }, feature);
     expect(lengths()).toBe('0 bp feature sequence · 1 location interval0 bp region spanned · 2^3');
     expect(caption()).toBe('Zero-length site 2^3: the location covers no bases.');
-    expect(locus()).toBe('2^3');
+    expect(field('Locus')).toBe('2^3');
   });
 
   // INSDC FT 11.4 §3.4.2.1: on a circular molecule the origin site is n^1, n its length (4 here).
@@ -216,7 +217,7 @@ describe('RecordDetailsModal edge captions and controls', () => {
   ])('names a zero-length site at %s', (_where, position, isCircular, label) => {
     const feature: BioFeature = { type: 'misc_feature', name: 'site', start: position, end: position, strand: 1 };
     open({ id: 'r', name: 'r', sequence: 'ACGT', isCircular, features: [feature] }, feature);
-    expect(locus()).toBe(label);
+    expect(field('Locus')).toBe(label);
     expect(caption()).toBe(`Zero-length site ${label}: the location covers no bases.`);
   });
 });
@@ -247,13 +248,13 @@ describe('RecordDetailsModal nested complement sequence views', () => {
 
 it.each([undefined, 'order(1..3,7..9)'])('shows actual feature locus with retained text taking precedence %s', locationString => {
   const feature: BioFeature = { name: 'joined', type: 'gene', start: 0, end: 9, strand: 1, segments: [{ start: 0, end: 3 }, { start: 6, end: 9 }], locationString };
-  render(<RecordDetailsModal record={{ id: 'r', name: 'r', sequence: 'ACGTACGTAC', features: [feature] }} feature={feature} onFocusFeature={() => {}} onClose={() => {}} onExportRecord={() => {}} onCopyLog={() => {}} />);
-  expect(screen.getByText(locationString ?? 'join(1..3,7..9)').className).toContain('break-all');
+  render(<Details record={{ id: 'r', name: 'r', sequence: 'ACGTACGTAC', features: [feature] }} feature={feature} />);
+  expect(field('Locus')).toBe(locationString ?? 'join(1..3,7..9)');
 });
 
 it('shows invalid location without derived sequence or lengths and labels stored translation', () => {
   const feature: BioFeature = { type: 'CDS', name: 'invalid', start: 8, end: 2, strand: 1, metadata: { translation: 'STORED' } };
-  render(<RecordDetailsModal record={{ id: 'r', name: 'r', sequence: 'ACGTACGTGA', features: [feature] }} feature={feature} onFocusFeature={() => {}} onClose={() => {}} onExportRecord={() => {}} onCopyLog={() => {}} />);
+  render(<Details record={{ id: 'r', name: 'r', sequence: 'ACGTACGTGA', features: [feature] }} feature={feature} />);
   expect(screen.getByText('9..2 (invalid location)')).toBeTruthy();
   expect(document.querySelector('[data-feature-sequence]')?.textContent).toBe('');
   expect(document.querySelector('[data-feature-lengths]')?.textContent).toBe('Invalid location');
@@ -267,21 +268,19 @@ it('shows invalid location without derived sequence or lengths and labels stored
 it('offers both record FASTA modes for aligned records and only no gaps otherwise', () => {
   const record: SeqRecord = { id: 'a', name: 'a', sequence: 'ACGT', alignedSequence: 'AC--GT', features: [] };
   const exported = vi.fn();
-  const props = { record, feature: null, onClose: vi.fn(), onFocusFeature: vi.fn(), onExportRecord: exported, onCopyLog: vi.fn() };
-  const view = render(<RecordDetailsModal {...props} />);
+  const props = { record, feature: null, onExportRecord: exported };
+  const view = render(<Details {...props} />);
   fireEvent.click(screen.getByRole('button', { name: 'FASTA (aligned)' }));
   fireEvent.click(screen.getByRole('button', { name: 'FASTA (no gaps)' }));
   expect(exported.mock.calls).toEqual([['a', 'aligned'], ['a', 'original']]);
-  view.rerender(<RecordDetailsModal {...props} record={{ ...record, alignedSequence: undefined }} />);
+  view.rerender(<Details {...props} record={{ ...record, alignedSequence: undefined }} />);
   expect(screen.queryByRole('button', { name: 'FASTA (aligned)' })).toBeNull();
   expect(screen.getByRole('button', { name: 'FASTA (no gaps)' })).toBeTruthy();
 });
 
 
 describe('RecordDetailsModal record summary', () => {
-  const field = (name: string) => screen.getByText(name, { selector: 'label' }).nextElementSibling?.textContent;
-  const show = (record: SeqRecord) => render(<RecordDetailsModal record={record} feature={null}
-    onClose={vi.fn()} onFocusFeature={vi.fn()} onExportRecord={vi.fn()} onCopyLog={vi.fn()} />);
+  const show = (record: SeqRecord) => render(<Details record={record} feature={null} />);
 
   it('separates nucleotide residues from alignment columns and keeps the raw badge on residues', () => {
     show({ id: 'local-id', name: 'nucleotide', sequence: 'ACGT', alignedSequence: 'AC--GT', features: [] });
@@ -330,8 +329,7 @@ it('keeps every internal-stop diagnostic and every raw occurrence in the labelle
  const entries = ['(pos:X.1:4..6,aa:Sec)', `(pos:${' '.repeat(2000)}4..6,aa:TERM)`];
  const f: BioFeature = { type: 'CDS', name: 'dense', start: 0, end: sequence.length, strand: 1, segments: [{ start: 0, end: sequence.length }],
    metadata: { translation: 'M' + 'X'.repeat(32), transl_table: '11' }, translationExceptions: entries };
- render(<RecordDetailsModal record={{ id: 'r', name: 'r', sequence, moleculeType: 'dna', features: [f] }} feature={f}
-   onClose={vi.fn()} onFocusFeature={vi.fn()} onExportRecord={vi.fn()} onCopyLog={vi.fn()} />);
+ render(<Details record={{ id: 'r', name: 'r', sequence, moleculeType: 'dna', features: [f] }} feature={f} />);
  const details = screen.getByRole('region', { name: 'Translation diagnostics' });
  expect(details.textContent).toContain('32 internal stops');
  expect(details.textContent).toContain('Internal stop at codon 2, bases 4, 5, 6');
@@ -347,8 +345,7 @@ it.each([
  const feature = checkTranslation({ type: 'CDS', name: 'c', start: 0, end: 9, strand: 1, segments: [{ start: 0, end: 9 }],
    metadata: { translation, transl_table: '11' }, translationExceptions: [...entries] }, source);
  expect(feature.translationExceptions).toEqual([]);
- render(<RecordDetailsModal record={{ ...source, features: [feature] }} feature={feature}
-   onClose={vi.fn()} onFocusFeature={vi.fn()} onExportRecord={vi.fn()} onCopyLog={vi.fn()} />);
+ render(<Details record={{ ...source, features: [feature] }} feature={feature} />);
  const details = screen.getByRole('region', { name: 'Translation diagnostics' });
  for (const raw of entries) expect(details.textContent).toContain(raw);
  expect(details.textContent).toContain('dropped');

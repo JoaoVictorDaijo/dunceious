@@ -19,9 +19,10 @@
  */
 
 // @vitest-environment jsdom
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@/src/app/testing/renderHarness';
-import SearchPanel, { type SearchPanelProps } from '../SearchPanel';
+import SearchPanel from '../SearchPanel';
+import { searchPanelProps } from './searchPanelFixture';
 import { SearchDetails } from '../search/SearchDetails';
 import type { SearchResult } from '@/src/domain/bio/types';
 beforeEach(() => sessionStorage.clear());
@@ -30,17 +31,13 @@ const countRow = (label: string) => screen.getByText(label).closest('div')!.quer
 
 const hit: SearchResult = { cigar: '2S3=', recordId: 'synthetic', sequence: 'GTA', start: 0, end: 3, strand: 1,
  local: { score: 15, length: 3, identical: 3, similar: 3, gaps: 0, queryStart: 2, queryEnd: 5, queryLength: 5 } };
-function panelProps(): SearchPanelProps & { onClearSearch: () => void } {
-  return {
-    searchQuery: 'TAC', onSearchQueryChange: vi.fn(), searchMode: 'fuzzy', onSearchModeChange: vi.fn(),
-    searchOptions: { minIdentity: 80, strand: 'both', maxResults: 100 }, onSearchOptionsChange: vi.fn(),
-    isSearching: false, onSearch: vi.fn(), onClearSearch: vi.fn(), searchResults: [hit], groupedSearchResults: { synthetic: { results: [hit], indices: [0] } },
-    currentSearchIdx: 0, onSetCurrentIdx: vi.fn(), selectedSearchIndices: new Set(), onSetSelectedIndices: vi.fn(),
+function panelProps() {
+  return searchPanelProps({
+    searchQuery: 'TAC',
+    searchResults: [hit], groupedSearchResults: { synthetic: { results: [hit], indices: [0] } },
     records: [{ id: 'synthetic', name: 'synthetic', sequence: 'GTA', features: [] }],
-    onSetActiveSelection: vi.fn(), onSetActiveTab: vi.fn(), onToggleRecordSelection: vi.fn(),
-    onJoinAllInRecord: vi.fn(), onJoinSelectedMatches: vi.fn(), onAnnotateMatch: vi.fn(),
     getSequenceContext: () => ({ pre: 'AAC', match: 'GTA', post: '' }),
-  };
+  });
 }
 
 

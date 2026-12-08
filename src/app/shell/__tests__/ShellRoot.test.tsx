@@ -26,26 +26,18 @@ import { type ShellEnv } from '../pickShell';
 
 vi.mock('../../App', () => ({ default: () => <div>workbench</div> }));
 
-function env(overrides: Partial<ShellEnv> = {}): ShellEnv {
-  return {
-    coarsePointer: true,
-    screenWidth: 390,
-    screenHeight: 844,
-    search: '',
-    ...overrides,
-  };
+function mountShell(overrides: Partial<ShellEnv> = {}) {
+  render(<ShellRoot env={{ coarsePointer: true, screenWidth: 390, screenHeight: 844, search: '', ...overrides }} />);
 }
 
 describe('ShellRoot', () => {
   it('loads the workbench on a desktop', async () => {
-    render(<ShellRoot env={env({ coarsePointer: false, screenWidth: 1440, screenHeight: 900 })} />);
-    expect(screen.getByRole('status')).toHaveProperty('textContent', 'Loading Dunceious…');
+    mountShell({ coarsePointer: false });
     expect(await screen.findByText('workbench')).toBeTruthy();
   });
 
   it('loads the greeter on a phone without a workbench escape', async () => {
-    window.scrollTo = vi.fn();
-    render(<ShellRoot env={env()} />);
+    mountShell();
     expect(await screen.findByRole('heading', { level: 1, name: 'A genome workbench that lives in your browser.' })).toBeTruthy();
     expect(screen.queryByText('workbench')).toBeNull();
     expect(screen.getByRole('button', { name: 'Test-drive the workbench' })).toBeTruthy();

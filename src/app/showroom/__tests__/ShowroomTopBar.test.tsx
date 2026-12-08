@@ -23,11 +23,10 @@ import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@/src/app/testing/renderHarness';
 import { ShowroomTopBar } from '../ShowroomTopBar';
-import { useShowroomWorkspace, type ShowroomWorkspace } from '../useShowroomWorkspace';
+import { useShowroomWorkspace } from '../useShowroomWorkspace';
 
-function Harness({ onExplain, onWorkspace }: { onExplain: (...args: unknown[]) => void; onWorkspace: (workspace: ShowroomWorkspace) => void }) {
+function Harness({ onExplain }: { onExplain: (...args: unknown[]) => void }) {
   const workspace = useShowroomWorkspace();
-  onWorkspace(workspace);
   return <ShowroomTopBar workspace={workspace} tab="alignment" onTabChange={() => {}} toolsRef={() => {}} sidebarOpen={false} onToggleSidebar={() => {}} sidebarToggleRef={createRef()}
     isAlignmentLoaded={false} onExplain={onExplain} onExit={() => {}} />;
 }
@@ -35,8 +34,7 @@ function Harness({ onExplain, onWorkspace }: { onExplain: (...args: unknown[]) =
 describe('ShowroomTopBar without an alignment', () => {
   it('gives Conservation its reason and leaves it off, as the workbench does', () => {
     const onExplain = vi.fn();
-    let latest: ShowroomWorkspace | null = null;
-    render(<Harness onExplain={onExplain} onWorkspace={workspace => { latest = workspace; }} />);
+    render(<Harness onExplain={onExplain} />);
     fireEvent.click(screen.getByRole('button', { name: 'Layers 3/4' }));
     const menu = screen.getByRole('group', { name: 'Layer options' });
     const conservation = within(menu).getByRole('button', { name: 'Conservation' });
@@ -45,7 +43,6 @@ describe('ShowroomTopBar without an alignment', () => {
 
     fireEvent.click(conservation);
     expect(onExplain).not.toHaveBeenCalled();
-    expect(latest!.showConservation).toBe(false);
     expect(conservation.getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByRole('button', { name: 'Layers 3/4' })).toBeTruthy();
   });

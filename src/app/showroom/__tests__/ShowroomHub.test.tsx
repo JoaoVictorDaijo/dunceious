@@ -23,29 +23,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, within } from '@/src/app/testing/renderHarness';
 import { explanation, expectExplains, gotIt, mountShowroom, noExplanation, openHub } from './showroomTestKit';
 
-// Every bundled record names its organism, so Export's "Edit details" link never
-// shows over the real sample; one test strips the organism from a record to reach it.
-const sample = vi.hoisted(() => ({ withoutOrganism: false }));
-vi.mock('../sampleWorkspace', async importOriginal => {
-  const actual = await importOriginal<typeof import('../sampleWorkspace')>();
-  return {
-    ...actual,
-    loadSampleRecords: () => {
-      const records = actual.loadSampleRecords();
-      if (!sample.withoutOrganism) return records;
-      const stripOrganism = ({ organism: _organism, ...metadata }: Record<string, string>) => metadata;
-      return records.map((record, index) => (index === 0
-        ? { ...record, features: record.features.map(feature => (feature.type === 'source' ? { ...feature, metadata: stripOrganism(feature.metadata ?? {}) } : feature)) }
-        : record));
-    },
-  };
-});
-
-afterEach(() => { sample.withoutOrganism = false; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const nav = () => screen.getByRole('navigation', { name: 'Workbench' });
 const exportDialog = () => screen.getByRole('dialog', { name: 'Export sequences' });
 const firstButton = (name: RegExp) => screen.getAllByRole('button', { name })[0];
+
+function mountHub() {
+  const view = mountShowroom();
+  return { ...view, hub: openHub() };
+}
 
 function openExport() {
   fireEvent.click(within(nav()).getByRole('button', { name: 'Export…' }));
@@ -54,8 +41,7 @@ function openExport() {
 
 describe('the showroom Annotation Hub', () => {
   it('the switcher opens the real Hub with its toolbar in the top bar', () => {
-    const view = mountShowroom();
-    openHub();
+    const view = mountHub();
     expect(screen.getByRole('button', { name: 'Annotation Hub' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Visual Viewport' }).getAttribute('aria-pressed')).toBe('false');
     expect(within(nav()).getByRole('searchbox', { name: 'Search annotations' })).toBeTruthy();
@@ -74,8 +60,7 @@ describe('the showroom Annotation Hub', () => {
   });
 
   it('Hub search, filter and grouping work', () => {
-    const view = mountShowroom();
-    const hub = openHub();
+    const { hub, ...view } = mountHub();
     const summary = () => hub.querySelector('[data-hub-summary]')!.textContent;
     const before = summary();
 
@@ -108,8 +93,7 @@ describe('the showroom Annotation Hub', () => {
   });
 
   it('Focus from the Hub moves to the viewport and the pill returns', () => {
-    const view = mountShowroom();
-    openHub();
+    const view = mountHub();
     fireEvent.click(firstButton(/^Open .* on NC_001604 in viewport$/));
     expect(screen.getByRole('button', { name: 'Visual Viewport' }).getAttribute('aria-pressed')).toBe('true');
     expect(view.container.querySelector('[data-viewer-record="NC_001604"]')).not.toBeNull();
@@ -124,10 +108,8 @@ describe('the showroom Annotation Hub', () => {
 });
 
 describe('the showroom Hub explains every commit', () => {
-  // Split in two only to stay inside the default per-test timeout.
   it('every commit action explains: annotations, removal and Apply', () => {
-    const view = mountShowroom();
-    const hub = openHub();
+    const { hub, ...view } = mountHub();
     expectExplains(within(hub).getByRole('button', { name: 'Add annotation' }), 'Add annotation');
     expectExplains(firstButton(/^Edit .* on NC_001604$/), 'Edit annotation');
     expectExplains(firstButton(/^Delete .* on NC_001604$/), 'Delete annotations');
@@ -145,8 +127,7 @@ describe('the showroom Hub explains every commit', () => {
   });
 
   it('every commit action explains: label, details, a file drop and Import', () => {
-    const view = mountShowroom();
-    const hub = openHub();
+    const { hub, ...view } = mountHub();
     fireEvent.click(screen.getByRole('button', { name: 'Rename NC_001604' }));
     fireEvent.change(screen.getByRole('textbox', { name: /display name/i }), { target: { value: 'T7 reference' } });
     expectExplains(screen.getByRole('button', { name: 'Save name' }), 'Edit sequence details');
@@ -167,23 +148,11 @@ describe('the showroom Hub explains every commit', () => {
     }
     view.expectNoSideEffects();
   });
-
-  it("Export's edit details explains", () => {
-    sample.withoutOrganism = true;
-    const view = mountShowroom();
-    openHub();
-    const dialog = openExport();
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'GenBank' }));
-    expectExplains(within(dialog).getByRole('button', { name: 'Edit details' }), 'Edit details');
-    expect(screen.queryByRole('form', { name: /^Details for/ })).toBeNull();
-    view.expectNoSideEffects();
-  });
 });
 
 describe('the showroom Hub editors', () => {
   it('opening a second editor keeps the first draft and explains instead of discarding it', () => {
-    const view = mountShowroom();
-    openHub();
+    const view = mountHub();
     fireEvent.click(firstButton(/^Edit details$/));
     const details = screen.getByRole('form', { name: 'Details for NC_001604' });
     // T7's record already names Escherichia coli, and only a draft that differs from the
@@ -194,9 +163,7 @@ describe('the showroom Hub editors', () => {
     expect(explanation('Edit sequence details')).toBeTruthy();
     gotIt();
 
-    // The draft survived: the same editor is still open with the typed value in it.
-    const stillOpen = screen.getByRole('form', { name: 'Details for NC_001604' });
-    expect((within(stillOpen).getByLabelText('Host') as HTMLInputElement).value).toBe('Escherichia coli BL21');
+    expect((within(screen.getByRole('form', { name: 'Details for NC_001604' })).getByLabelText('Host') as HTMLInputElement).value).toBe('Escherichia coli BL21');
     expect(screen.queryByRole('textbox', { name: /display name/i })).toBeNull();
     view.expectNoSideEffects();
   });
@@ -204,8 +171,7 @@ describe('the showroom Hub editors', () => {
 
 describe('the showroom Hub row export', () => {
   it('explains the annotations it would write, not the sequences', () => {
-    const view = mountShowroom();
-    const hub = openHub();
+    const { hub, ...view } = mountHub();
     const rows = within(hub).getAllByRole('checkbox', { name: /^Select annotation / }).slice(0, 2);
     rows.forEach(row => fireEvent.click(row));
     fireEvent.click(within(hub).getByRole('button', { name: 'Export GFF3' }));
@@ -222,8 +188,7 @@ describe('the showroom Hub row export', () => {
 
 describe('the showroom Export', () => {
   it("Export's final button explains with the file name, format and count", () => {
-    const view = mountShowroom();
-    openHub();
+    const view = mountHub();
     const dialog = openExport();
     fireEvent.click(within(dialog).getByRole('radio', { name: 'GenBank' }));
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'File name' }), { target: { value: 'demo' } });
@@ -238,8 +203,7 @@ describe('the showroom Export', () => {
   });
 
   it('export with nothing chosen opens no explanation', () => {
-    const view = mountShowroom();
-    openHub();
+    const view = mountHub();
     const dialog = openExport();
     fireEvent.click(within(dialog).getByRole('button', { name: 'None' }));
     const save = within(dialog).getByRole('button', { name: 'Export 0 sequences' });

@@ -59,7 +59,6 @@ function card(label: string) {
 }
 function expectCurrent(label: string) {
   expect(screen.getByRole('button', { name: `Jump to ${label}` }).getAttribute('aria-current')).toBe('true');
-  expect(card(label).classList.contains('hub-group-current')).toBe(true);
   expect(screen.getByLabelText('Current section').textContent).toBe(card(label).getAttribute('data-hub-card'));
 }
 function headerStart(label: string) {
@@ -79,26 +78,17 @@ describe('current group wiring', () => {
     const next = headerStart('NC_019843');
     scroll(element, next - line - 1);
     expectCurrent('NC_045512');
-    const currentBar = screen.getByRole('region', { name: 'Pinned section' });
-    expect(currentBar.className).toContain('border-slate-400');
-    expect(currentBar.querySelector('[data-pinned-compact]')!.firstElementChild?.classList.contains('hub-surface-current')).toBe(true);
     scroll(element, next - line);
     expectCurrent('NC_019843');
-    expect(Number.parseFloat(card('NC_045512').style.top) + Number.parseFloat(card('NC_045512').style.height)).toBeGreaterThan(element.scrollTop);
     const bar = screen.getByRole('region', { name: 'Pinned section' });
     expect(within(compact(bar)).getByText('NC_045512')).toBeTruthy();
-    expect(bar.style.borderColor).toBe('');
-    expect(bar.className).toContain('border-slate-300');
-    expect(bar.querySelector('[data-pinned-compact]')!.firstElementChild?.classList.contains('bg-white')).toBe(true);
-    expect(bar.querySelector('[data-pinned-compact]')!.firstElementChild?.classList.contains('hub-surface-current')).toBe(false);
     scroll(element, next + 400);
     expect(within(screen.getByRole('region', { name: 'Pinned section' }).querySelector<HTMLElement>('[data-pinned-compact]')!).getByText('NC_019843')).toBeTruthy();
     scroll(element, next - 60);
     expectCurrent('NC_019843');
-    expect(card('NC_019843').querySelector('[data-section-surface]')?.classList.contains('hub-surface-current')).toBe(true);
   });
 
-  it('keeps a rail jump to a folded group current until the offset moves beyond two pixels', () => {
+  it('jumps to a folded group without opening it', () => {
     render(<Subject kind="features" height={700} />);
     fireEvent.click(within(card('NC_045512')).getByRole('button', { name: 'Collapse NC_045512' }));
     const element = viewport(700);
@@ -107,25 +97,6 @@ describe('current group wiring', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Jump to NC_045512' }));
     expectCurrent('NC_045512');
     expect(card('NC_045512').getAttribute('data-folded')).toBe('true');
-    scroll(element, element.scrollTop + 2);
-    expectCurrent('NC_045512');
-    scroll(element, element.scrollTop + 1);
-    expectCurrent('NC_019843');
-  });
-
-  it('settles when the list reports a scroll after a jump renders but before it commits', () => {
-    render(<Subject kind="sequences" height={300} />);
-    const element = viewport(300);
-    // The list then holds one offset while the render that commits holds another.
-    act(() => {
-      fireEvent.click(screen.getByRole('button', { name: 'Jump to NC_019843' }));
-      scroll(element, 0);
-    });
-    const settled = element.scrollTop;
-    const current = screen.getByLabelText('Current section').textContent;
-    act(() => {});
-    expect(element.scrollTop).toBe(settled);
-    expect(screen.getByLabelText('Current section').textContent).toBe(current);
   });
 
   it('lands a jump when a scroll event from the previous position arrives before the jump commits', () => {

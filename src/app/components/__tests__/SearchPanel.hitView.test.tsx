@@ -23,22 +23,19 @@ import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@/src/app/testing/renderHarness';
 import { HitBarcode } from '../search/HitBarcode';
 import { hitColumns } from '@/src/core/search/hitColumns';
-import SearchPanel, { type SearchPanelProps } from '../SearchPanel';
+import SearchPanel from '../SearchPanel';
+import { searchPanelProps } from './searchPanelFixture';
 import type { SearchResult } from '@/src/domain/bio/types';
 
 const hit: SearchResult = { cigar: '3=', recordId: 'synthetic', sequence: 'TAC', start: 0, end: 3, strand: -1,
   segments: [{ start: 3, end: 4 }, { start: 6, end: 8 }] };
-function panelProps(): SearchPanelProps & { onClearSearch: () => void } {
-  return {
-    searchQuery: 'TAC', onSearchQueryChange: vi.fn(), searchMode: 'fuzzy', onSearchModeChange: vi.fn(),
-    searchOptions: { minIdentity: 80, strand: 'both', maxResults: 100 }, onSearchOptionsChange: vi.fn(),
-    isSearching: false, onSearch: vi.fn(), onClearSearch: vi.fn(), searchResults: [hit], groupedSearchResults: { synthetic: { results: [hit], indices: [0] } },
-    currentSearchIdx: 0, onSetCurrentIdx: vi.fn(), selectedSearchIndices: new Set(), onSetSelectedIndices: vi.fn(),
+function panelProps() {
+  return searchPanelProps({
+    searchQuery: 'TAC',
+    searchResults: [hit], groupedSearchResults: { synthetic: { results: [hit], indices: [0] } },
     records: [{ id: 'synthetic', name: 'synthetic', sequence: 'GTA', features: [] }],
-    onSetActiveSelection: vi.fn(), onSetActiveTab: vi.fn(), onToggleRecordSelection: vi.fn(),
-    onJoinAllInRecord: vi.fn(), onJoinSelectedMatches: vi.fn(), onAnnotateMatch: vi.fn(),
     getSequenceContext: () => ({ pre: 'AAC', match: 'GTA', post: '' }),
-  };
+  });
 }
 
 it('renders counts, collapsed sections, query identity help and copies alignment text', async () => {

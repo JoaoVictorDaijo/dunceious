@@ -29,6 +29,8 @@ function field(value: number | null, extra: Partial<Parameters<typeof NumberFiel
   return onChange;
 }
 
+const nullableLimit = { min: 0, step: 5, max: 100, nullable: true };
+
 it.each([
   [100, 'Increase', 110], [100, 'Decrease', 90], [95, 'Increase', 100], [95, 'Decrease', 90], [5, 'Decrease', 1],
 ])('steps %i on round multiples (%s → %i)', (value, direction, expected) => {
@@ -38,20 +40,20 @@ it.each([
 });
 
 it('steps up from Off to the minimum and cannot step down from Off', () => {
-  const up = field(null, { min: 0, step: 5, max: 100, nullable: true });
+  const up = field(null, nullableLimit);
   fireEvent.click(screen.getByRole('button', { name: 'Increase Limit' }));
   expect(up).toHaveBeenCalledWith(0);
   expect(screen.getByRole('button', { name: 'Decrease Limit' }).hasAttribute('disabled')).toBe(true);
 });
 
 it('steps down from the minimum back to Off', () => {
-  const down = field(0, { min: 0, step: 5, max: 100, nullable: true });
+  const down = field(0, nullableLimit);
   fireEvent.click(screen.getByRole('button', { name: 'Decrease Limit' }));
   expect(down).toHaveBeenCalledWith(null);
 });
 
 it('disables Increase at max and reports an emptied input as null', () => {
-  const onChange = field(100, { min: 0, step: 5, max: 100, nullable: true });
+  const onChange = field(100, nullableLimit);
   expect(screen.getByRole('button', { name: 'Increase Limit' }).hasAttribute('disabled')).toBe(true);
   fireEvent.change(screen.getByLabelText('Limit'), { target: { value: '' } });
   expect(onChange).toHaveBeenCalledWith(null);

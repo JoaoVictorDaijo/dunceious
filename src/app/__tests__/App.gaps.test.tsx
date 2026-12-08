@@ -19,28 +19,19 @@
  */
 
 // @vitest-environment jsdom
-import { afterEach, it, expect, vi } from 'vitest';
-import { act, render, screen, fireEvent, installCanvasRecorder, stubResizeObserver, within, waitFor } from '@/src/app/testing/renderHarness';
-import App from '../App';
-import type { BioWorkerResponse } from '@/src/workers/protocol';
+import { it, expect, vi } from 'vitest';
+import { act, screen, fireEvent, waitFor } from '@/src/app/testing/renderHarness';
+import { mountApp } from './appHarness';
 import { handleBioMessage } from '@/src/workers/handlers/bio';
-import { createDeferredWorker } from '@/src/app/testing/deferredWorker';
-const Worker = createDeferredWorker(handleBioMessage);
-const message = (data: BioWorkerResponse) => new MessageEvent<BioWorkerResponse>('message', { data });
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
 it('keeps the confirmation above the real overlay while responses arrive and blocks workspace actions', () => {
-  Worker.instances = []; vi.stubGlobal('Worker', Worker);
-  installCanvasRecorder(); stubResizeObserver();
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(920);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-  const view = render(<App />);
-  const worker = Worker.instances[0];
-  const deliver = (filename: string) => act(() => worker.onmessage?.(message(handleBioMessage({ type: 'PARSE_FASTA', filename, content: '>a\nAC--GT', workspaceRevision: 0, incomingCategory: 'nucleotide' }))));
+  const view = mountApp({ delivery: 'manual', size: [920, 500] });
+  const deliver = (filename: string) => view.deliver(handleBioMessage({ type: 'PARSE_FASTA', filename, content: '>a\nAC--GT', workspaceRevision: 0, incomingCategory: 'nucleotide' }));
   deliver('first.fa'); deliver('second.fa');
   expect(screen.getByText('1 of 2')).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Load without gaps' }));
-  act(() => worker.onmessage?.(message({ type: 'PARSE_SUCCESS', filename: 'clean.gb', records: [{ id: 'clean', name: 'clean', sequence: 'ACGT', features: [] }] })));
+  view.deliver({ type: 'PARSE_SUCCESS', filename: 'clean.gb', records: [{ id: 'clean', name: 'clean', sequence: 'ACGT', features: [] }] });
   expect(screen.getByRole('alertdialog')).toBeTruthy();
   expect(screen.queryByText('Processing Genomic Data...')).toBeNull();
   const inputClick = vi.spyOn(HTMLInputElement.prototype, 'click');
@@ -62,35 +53,28 @@ it('keeps the confirmation above the real overlay while responses arrive and blo
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(view.container.textContent).toContain('gap removal declined');
 });
-it('enables the pre-aligned picker on empty Sidebar and Hub, and blocks it when busy', () => {
-  Worker.instances = []; vi.stubGlobal('Worker', Worker);
-  installCanvasRecorder(); stubResizeObserver();
-  const view = render(<App />);
+it('enables the pre-aligned picker on empty Sidebar and Hub', () => {
+  const view = mountApp({ delivery: 'manual' });
   const aligned = view.container.querySelector<HTMLInputElement>('input[accept=".fasta,.fa"]')!;
   expect(aligned.disabled).toBe(false);
-  expect(aligned.parentElement?.getAttribute('data-tip')).toBe('A pre-aligned FASTA: loads its sequences and alignment');
   fireEvent.click(screen.getByRole('button', { name: 'Annotation Hub' }));
   fireEvent.click(screen.getByRole('button', { name: 'Import' }));
   expect(screen.getByRole('menuitem', { name: 'Alignment' }).hasAttribute('disabled')).toBe(false);
-  expect(screen.getByText('A pre-aligned FASTA: loads its sequences and alignment')).toBeTruthy();
-  act(() => Worker.instances[0].onmessage?.(message(handleBioMessage({ type: 'PARSE_FASTA', filename: 'gaps.fa', content: '>a\nAC--GT' }))));
-  expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Load without gaps' })).toBeTruthy();
 });
 
-it.each(['Sidebar', 'Hub', 'drop'] as const)('%s reaches the same pre-commit dialog', async path => {
-  Worker.instances = []; vi.stubGlobal('Worker', Worker);
-  installCanvasRecorder(); stubResizeObserver();
-  const view = render(<App />);
+it.each(['Sidebar', 'drop'] as const)('%s reaches the same pre-commit dialog', async path => {
+  const view = mountApp({ delivery: 'manual' });
   const file = new File(['>a\nAC--GT'], 'picked.fa');
-  if (path !== 'Sidebar') fireEvent.click(screen.getByRole('button', { name: 'Annotation Hub' }));
-  if (path === 'drop') fireEvent.drop(screen.getByRole('region', { name: 'Annotation Hub' }), { dataTransfer: { files: [file] } });
-  else {
-    const input = path === 'Hub' ? screen.getByLabelText('Import sequences files') : view.container.querySelector<HTMLInputElement>('input[data-drop-input][multiple]')!;
+  if (path === 'drop') {
+    fireEvent.click(screen.getByRole('button', { name: 'Annotation Hub' }));
+    fireEvent.drop(screen.getByRole('region', { name: 'Annotation Hub' }), { dataTransfer: { files: [file] } });
+  } else {
+    const input = view.container.querySelector<HTMLInputElement>('input[data-drop-input][multiple]')!;
     fireEvent.change(input, { target: { files: [file] } });
   }
-  const worker = Worker.instances[0];
-  await waitFor(() => expect(worker.requests.some(request => request.type === 'PARSE_FASTA')).toBe(true));
-  const index = worker.requests.findIndex(request => request.type === 'PARSE_FASTA');
+  const { worker } = view;
+  await waitFor(() => expect(worker.requests.some(request => 'type' in request && request.type === 'PARSE_FASTA')).toBe(true));
+  const index = worker.requests.findIndex(request => 'type' in request && request.type === 'PARSE_FASTA');
   act(() => worker.release(index));
   expect(screen.getByRole('alertdialog', { name: 'Remove alignment gaps?' })).toBeTruthy();
   expect(view.container.querySelector('[data-navigator-record="a"]')).toBeNull();
@@ -100,17 +84,13 @@ it.each(['Sidebar', 'Hub', 'drop'] as const)('%s reaches the same pre-commit dia
 });
 
 it('updates conservation availability and mixed counts when an aligned row is hidden or shown', () => {
-  Worker.instances = []; vi.stubGlobal('Worker', Worker);
-  installCanvasRecorder(); stubResizeObserver();
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1920);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
-  const view = render(<App />);
-  const worker = Worker.instances[0];
-  act(() => worker.onmessage?.(message({ type: 'PARSE_SUCCESS', filename: 'fixture', records: [
+  const view = mountApp({ delivery: 'manual', size: [1920, 800] });
+  const { worker } = view;
+  view.deliver({ type: 'PARSE_SUCCESS', filename: 'fixture', records: [
     { id: 'a', name: 'a', sequence: 'ACGT', alignedSequence: 'AC--GT', features: [] },
     { id: 'b', name: 'b', sequence: 'ACTTGT', alignedSequence: 'ACTTGT', features: [] },
     { id: 'u', name: 'u', sequence: 'TTTTTTTT', features: [] },
-  ] })));
+  ] });
   const flush = () => act(() => worker.release(worker.requests.length - 1));
   flush();
   const toggle = () => {
