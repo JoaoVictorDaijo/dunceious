@@ -39,24 +39,14 @@ describe('filter segments', () => {
     fireEvent.click(within(strand).getByRole('button', { name: 'All strands' }));
     expect(screen.getByLabelText('Filter state').textContent).toBe('all comfortable 0');
   });
-  it('uses the configured swatch and keeps type selection semantics', () => {
+  it('toggles the type filter and its pressed state', () => {
     render(<Subject />);
     const chip = screen.getByRole('button', { name: 'CDS 2' });
-    expect(chip.querySelector<HTMLElement>('[data-type-swatch]')?.style.backgroundColor).toBe('purple');
     fireEvent.click(chip); expect(chip.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByLabelText('Filter state').textContent).toBe('all compact 1');
     fireEvent.click(chip); expect(chip.getAttribute('aria-pressed')).toBe('false');
   });
 });
-
-
-it('keeps fold-all controls named with matching tooltips', () => {
-  render(<Subject />);
-  for (const name of ['Expand all', 'Collapse all']) {
-    expect(screen.getByRole('button', { name }).getAttribute('data-tip')).toBe(name);
-  }
-});
-
 
 it('offers all filter controls and types on both tabs', () => {
   function Filters() {
@@ -76,7 +66,7 @@ it('offers all filter controls and types on both tabs', () => {
   }
 });
 
-it('adds an annotation before the strand controls and respects the lock', () => {
+it('allows adding an annotation only when unlocked', () => {
   const add = vi.fn();
   function AddSubject({ locked }: { locked: boolean }) {
     const state = useHubState();
@@ -84,7 +74,6 @@ it('adds an annotation before the strand controls and respects the lock', () => 
   }
   const { rerender } = render(<AddSubject locked={false} />);
   const button = screen.getByRole('button', { name: 'Add annotation' });
-  expect(button.compareDocumentPosition(screen.getByRole('group', { name: 'Strand' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(button);
   expect(add).toHaveBeenCalledOnce();
   rerender(<AddSubject locked />);

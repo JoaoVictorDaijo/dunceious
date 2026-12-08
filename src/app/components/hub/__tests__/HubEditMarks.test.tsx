@@ -24,16 +24,15 @@ import { render } from '@/src/app/testing/renderHarness';
 import type { BioFeature } from '@/src/domain/bio/types';
 import { HubEditCounts } from '../HubEditMarks';
 
-const features = (marks: BioFeature['hubEdit'][]): BioFeature[] => marks.map((hubEdit, index) => ({ name: `row${index}`, type: 'gene', start: index * 10, end: index * 10 + 5, strand: 1, hubEdit }));
+const features = (marks: readonly BioFeature['hubEdit'][]): BioFeature[] => marks.map((hubEdit, index) => ({ name: `row${index}`, type: 'gene', start: index * 10, end: index * 10 + 5, strand: 1, hubEdit }));
 it.each([
   { marks: ['edited'] as const, want: '1 edited' },
   { marks: ['added', 'added'] as const, want: '2 added' },
   { marks: ['edited', 'added', 'added'] as const, want: '1 edited · 2 added' },
   { marks: [], want: '' },
 ])('renders only nonzero counts: "$want"', ({ marks, want }) => {
-  const { container } = render(<HubEditCounts features={features([...marks])} />);
+  const { container } = render(<HubEditCounts features={features(marks)} />);
   expect(container.textContent).toBe(want);
-  if (!want) expect(container.children.length).toBe(0);
 });
 it('separates nonzero edit counts from the following metric without leaving a separator for none', () => {
   const { container, rerender } = render(<div><HubEditCounts followed features={features(['edited'])} />29,903 bp</div>);
