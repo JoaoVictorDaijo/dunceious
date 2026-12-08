@@ -27,6 +27,7 @@ import { displayTracks } from '@/src/domain/bio/quantitativeTracks';
 import { QuantitativeTrack } from './QuantitativeTrack';
 import { Row } from '../Row';
 import { computeRecordLayouts } from '../layout';
+import { rowProps } from '../__tests__/rowHarness';
 
 it('keeps the empty-track message', () => {
   const recorder=installCanvasRecorder();
@@ -38,7 +39,9 @@ it('shows the unplaced count and explains reasons in the track header', () => {
   installCanvasRecorder();
   const record={id:'r',name:'r',sequence:'ACGT',features:[],tracks:[{id:'q',name:'Coverage',data:[{start:0,end:1,value:2},{start:1,end:2,value:3},{start:2,end:99,value:7}]}]};
   const layout=computeRecordLayouts([record],{showAnnotations:false,translationVisible:false,showTracks:true})[0];
-  const view=render(<Row index={0} style={{}} data={{recordLayouts:[layout],alignmentLength:4,scrollX:0,zoomLevel:8,viewportWidth:100,persistentSelection:null,showAnnotations:false,showTranslation:false,searchResultsByRecord:{},searchResults:[],currentSearchIdx:-1,onSelectionChange:()=>{},onContextMenu:()=>{},onViewDetails:()=>{},setTooltip:()=>{},showConservation:false,conservationScores:[],quantValueRanges:{q:{min:0,max:3}},showTracks:true,basesOpenness:0,focusedRegion:null,comparison:null}} />);
+  const view = render(<Row index={0} style={{}} data={rowProps([layout], {
+    alignmentLength: 4, viewportWidth: 100, showTracks: true, quantValueRanges: { q: { min: 0, max: 3 } },
+  })} />);
   expect(view.getByText(/1 of 3 intervals not drawn/).getAttribute('data-tip')).toBe('3: out-of-range');
 });
 

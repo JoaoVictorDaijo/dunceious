@@ -20,17 +20,12 @@
 
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { render, installCanvasRecorder, stubResizeObserver } from '@/src/app/testing/renderHarness';
-import GenomeViewer from '../GenomeViewer';
+import { render } from '@/src/app/testing/renderHarness';
 import type { SelectionArea, SeqRecord } from '@/src/domain/bio/types';
 import type { FocusTarget } from '@/src/app/logic/focusTarget';
+import { installViewerDom, viewerElement } from './viewerHarness';
 
-beforeEach(() => {
-  installCanvasRecorder();
-  stubResizeObserver();
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
-});
+beforeEach(installViewerDom);
 afterEach(() => { vi.restoreAllMocks(); });
 
 const records: SeqRecord[] = [{ id: 'r', name: 'r', sequence: 'A'.repeat(1000), features: [] }];
@@ -38,11 +33,7 @@ const focused: FocusTarget = { recordId: 'r', start: 100, end: 300, label: 'spik
 const asSelection = (t: FocusTarget): SelectionArea => ({ start: t.start, end: t.end, recordIds: [t.recordId] });
 
 function viewer(activeSelection: SelectionArea | null, focusRequest: FocusTarget | null = null) {
-  return <GenomeViewer onClearSelection={() => {}} comparisonMenu={null} records={records} consensus={records[0].sequence}
-    showAnnotations showTranslation={false} showTracks={false} showConservation={false}
-    dragMode="select" activeSelection={activeSelection} onSelectionChange={() => {}} onExportFasta={() => {}}
-    onAddAnnotation={() => {}} searchResults={[]} currentSearchIdx={-1}
-    focusRequest={focusRequest} focusedRegion={focused} />;
+  return viewerElement({ records, showAnnotations: true, dragMode: 'select', activeSelection, focusRequest, focusedRegion: focused });
 }
 
 it('names the focused region once its flight is handled, and lets go when the selection is edited', () => {

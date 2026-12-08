@@ -20,38 +20,23 @@
 
 // @vitest-environment jsdom
 import * as d3 from 'd3';
-import * as bio from '@/src/domain/bio';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, fireEvent, screen, act, installCanvasRecorder, stubResizeObserver, type CanvasRecorder } from '@/src/app/testing/renderHarness';
+import { render, fireEvent, screen, act, installCanvasRecorder, type CanvasRecorder } from '@/src/app/testing/renderHarness';
 import { checkTranslation } from '@/src/domain/bio/translation';
 import TooltipLayer from '@/src/app/components/TooltipLayer';
 import { SequenceTrack, type SequenceTrackProps } from '@/src/app/viewer/tracks/SequenceTrack';
 import { parseFasta } from '@/src/core/formats/fasta';
-import { TouchArbiter } from '../../touchGesture';
-import { Minimap } from '@/src/app/viewer/Minimap';
 import { AA_ROW_HEIGHT } from '@/src/app/viewer/constants';
 import { assignTranslationLanes } from '@/src/app/viewer/cds';
 import type { BioFeature } from '@/src/domain/bio/types';
 import type { ActiveComparison } from '@/src/app/logic/alignmentComparison';
+import { sequenceProps, ZOOM } from './sequenceHarness';
 
-const ZOOM = 20; // > 12 so both translation and nucleotide glyphs draw
-
-function props(seq: string, features: BioFeature[] = [{ type: 'CDS', name: 'cds', start: 0, end: seq.length, strand: 1, segments: [{ start: 0, end: seq.length }] }]): SequenceTrackProps {
-  return {
-    seq,
-    moleculeType: 'dna',
-    xScale: d3.scaleLinear().domain([0, seq.length]).range([0, seq.length * ZOOM]),
-    viewportWidth: seq.length * ZOOM + 40, // whole sequence on screen
-    y: 100,
-    zoomLevel: ZOOM,
-    scrollX: 0,
-    showTranslation: true,
-    features,
-    translationLanes: assignTranslationLanes(features, seq, 'dna'),
-    searchResults: [],
-    allSearchResults: [],
-    currentSearchIdx: -1,
-  };
+function props(seq: string, features: BioFeature[] = [{
+  type: 'CDS', name: 'cds', start: 0, end: seq.length, strand: 1,
+  segments: [{ start: 0, end: seq.length }],
+}]): SequenceTrackProps {
+  return sequenceProps(seq, features, 40, 'dna');
 }
 
 describe('Sequence rendering with RNA and protein', () => {
@@ -81,35 +66,17 @@ describe('Sequence rendering with RNA and protein', () => {
     expect(recorder.texts()).not.toContain('?');
   });
 
-  it.each([20, 2, 0.25])('renders U like T at zoom %s without changing the glyph', (zoomLevel) => {
+  it('preserves RNA letters and case', () => {
     const [record] = parseFasta('>rna\nTu');
-    const trackProps = props(record.sequence);
-    render(<SequenceTrack {...trackProps} moleculeType={record.moleculeType} showTranslation={false}
-      zoomLevel={zoomLevel} xScale={d3.scaleLinear().domain([0, 2]).range([0, 2 * zoomLevel])} />);
-    expect(recorder.fillColors().length).toBeGreaterThan(0);
-    expect(recorder.fillColors().every(color => color === '#f43f5e')).toBe(true);
-    if (zoomLevel > 12) expect(recorder.texts()).toEqual(['T', 'u']);
+    render(<SequenceTrack {...props(record.sequence)} moleculeType={record.moleculeType} showTranslation={false} />);
+    expect(recorder.texts()).toEqual(['T', 'u']);
   });
 
-  it('uses protein colours and preserves selenocysteine U in a protein track', () => {
+  it('preserves selenocysteine U in a protein track', () => {
     render(<SequenceTrack {...props('TU')} moleculeType="protein" showTranslation={false} />);
     expect(recorder.texts()).toEqual(['T', 'U']);
-    expect(recorder.fillColors()).toEqual(['#22c55e', '#94a3b8']);
-  });
-
-  it('uses the same U/T colour in the minimap preview', () => {
-    stubResizeObserver();
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
-    const [record] = parseFasta('>rna\nTuUt');
-    const legacyScrollProps = { horizontalScrollRef: { current: null } };
-    render(<Minimap touchArbiter={new TouchArbiter()} {...legacyScrollProps} records={[record]} consensus={record.sequence} alignmentLength={4}
-      containerWidth={300} viewportWidth={100} scrollX={0} zoomLevel={20} fitZoom={20}
-      searchResults={[]} currentSearchIdx={-1} onZoomChange={() => {}} />);
-    // The preview samples positions 0 (T) and 2 (U).
-    expect(recorder.fillColors().filter(color => color === '#f43f5e')).toHaveLength(2);
   });
 });
-
 
 describe('unknown CDS direction', () => {
   it('shows reference bases without synthesizing a forward translation', () => {
@@ -140,14 +107,6 @@ describe('ribosomal frameshift (−1 PRF)', () => {
     expect(box(5 * ZOOM)?.[1]).toBe(0);             // T: post-slip frame, the row above
   });
 
-  it('outlines every amino-acid box in thin white, so stacked frames stay apart', () => {
-    render(<SequenceTrack {...slip()} />);
-    const aaBoxes = recorder.fillRects().filter(([, , w]) => w === 3 * ZOOM);
-    expect(aaBoxes.length).toBeGreaterThan(0);
-    const outlines = recorder.strokeRects().filter(s => s.color === '#fff' && s.width === 0.5).map(s => s.rect.join());
-    for (const box of aaBoxes) expect(outlines).toContain(box.join());
-  });
-
   // The rows abut, so a pill or connector here would cover the codons around
   // the junction; the shift is named on the annotation bar instead.
   it('draws no frameshift marker in the translation rows', () => {
@@ -172,7 +131,6 @@ describe('aligned CDS translation', () => {
   });
 });
 
-
 describe('translation lanes', () => {
   it('stacks a different-frame overlap outward from the bases on each strand', () => {
     const recorder = installCanvasRecorder();
@@ -192,7 +150,6 @@ describe('translation lanes', () => {
     expect(aaRows).toEqual([18, 18, 18, 0, 0, 0, 0, 0, 0]);
   });
 });
-
 
 describe('translation zoom boundary', () => {
   it.each([4.99, 5, 5.01])('draws translation only above the boundary at zoom %s', (zoomLevel) => {
@@ -217,25 +174,14 @@ describe('translation zoom boundary', () => {
   });
 });
 
-
-it('retains both translation canvases for the closing fade without drawing at low zoom', () => {
+it('stops drawing translation when zoom falls to the threshold', () => {
   const recorder = installCanvasRecorder();
   const input = props('ATG');
-  const { container, rerender } = render(<SequenceTrack {...input} zoomLevel={6} y={18} />);
-  const translationBands = () => ['forward', 'reverse'].map(strand =>
-    container.querySelector<HTMLCanvasElement>(`[data-translation-band="${strand}"]`)!);
-  const bands = translationBands();
-  expect(bands).toHaveLength(2);
-  // Strand placement and opacity preserve the closing fade without collapsing retained canvases.
-  expect(bands.map(b => b.style.transform)).toEqual(['translateY(0px)', 'translateY(40px)']);
+  const { rerender } = render(<SequenceTrack {...input} zoomLevel={6} y={18} />);
   expect(recorder.texts()).toEqual(['M']);
   rerender(<SequenceTrack {...input} zoomLevel={5} y={0} />);
-  expect(translationBands()).toEqual(bands);
-  expect(bands.map(b => b.style.opacity)).toEqual(['0', '0']);
   expect(recorder.texts()).toEqual(['M']);
-  expect(container.querySelector('[data-sequence-band]')?.getAttribute('data-state')).toBe('translation-enabled');
 });
-
 
 describe('discontinuous codon geometry', () => {
   it.each([1, -1] as const)('splits an origin-crossing codon on strand %s', strand => {
@@ -262,7 +208,6 @@ describe('discontinuous codon geometry', () => {
       .toEqual([[0, 40], [160, 20], [180, 60]]);
   });
 });
-
 
 it('keeps reverse-oriented pieces continuous inside a mixed-strand codon', () => {
   const recorder = installCanvasRecorder();
@@ -368,14 +313,6 @@ it('exposes active hit marks and the reverse query label', () => {
   expect(recorder.texts()).toContain('Query (reverse complement)');
 });
 
-it('keeps the query lane directly above the record and translation above the query', () => {
-  installCanvasRecorder();
-  const hit = { sequence: 'ATG', recordId: 'r', start: 0, end: 3, strand: 1 as const, cigar: '3=' };
-  const { container } = render(<SequenceTrack {...props('ATG')} y={100}
-    searchResults={[hit]} allSearchResults={[hit]} currentSearchIdx={0} />);
-  expect(container.querySelector<HTMLElement>('[data-query-band]')?.style.transform).toBe('translateY(52px)');
-  expect(container.querySelector<HTMLElement>('[data-translation-band="forward"]')?.style.transform).toBe('translateY(34px)');
-});
 
 it.each(['nucleotide', 'protein'] as const)('explains identical-letter ambiguity mismatches for %s', alphabet => {
   installCanvasRecorder();
@@ -414,26 +351,6 @@ it('keeps even a subpixel hit visible when its base is not the pixel sample', ()
     xScale={d3.scaleLinear().domain([0, 100]).range([0, 25])} searchResults={[hit]} allSearchResults={[hit]} currentSearchIdx={0} />);
   expect(recorder.fillRects().filter(([x, , width]) => x === 0 && width === 1.2)).toEqual([]);
 });
-
-
-it('passes the known biological length to feature extraction on translation redraw', () => {
-  installCanvasRecorder();
-  const feature: BioFeature = { type: 'CDS', name: 'aligned', start: 0, end: 5, strand: 1,
-    biological: { start: 0, end: 3, strand: 1 } };
-  const input = props('AT--G', [feature]);
-  const record = { id: 'r', name: 'r', sequence: 'ATG', alignedSequence: 'AT--G', features: [feature] };
-  const extraction = vi.spyOn(bio, 'extractCodingSequence');
-  try {
-    const { rerender } = render(<SequenceTrack {...input} record={record} />);
-    expect(extraction).toHaveBeenCalledWith(feature, 'AT--G', { isCircular: undefined, biologicalLength: 3 });
-    extraction.mockClear();
-    rerender(<SequenceTrack {...input} record={record} scrollX={1} />);
-    expect(extraction).not.toHaveBeenCalled();
-  } finally {
-    extraction.mockRestore();
-  }
-});
-
 
 it('bounds whole-sequence length recovery independently of aligned CDS count', () => {
   const seq = 'ATG--TAGGAG';

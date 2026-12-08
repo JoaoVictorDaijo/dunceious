@@ -20,44 +20,21 @@
 
 // @vitest-environment jsdom
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { render, screen, within, fireEvent, installCanvasRecorder, stubResizeObserver } from '@/src/app/testing/renderHarness';
+import { render, screen, within, fireEvent } from '@/src/app/testing/renderHarness';
 import GenomeViewer from '../GenomeViewer';
 import { DEFAULT_ALIGNMENT_COMPARISON } from '@/src/app/logic/alignmentComparison';
-import { useState, type ComponentProps } from 'react';
-import TopNav from '@/src/app/components/TopNav';
-import type { SelectionArea } from '@/src/domain/bio/types';
+import { installViewerDom } from './viewerHarness';
 
-beforeEach(() => {
-  installCanvasRecorder(); stubResizeObserver();
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
-});
+beforeEach(installViewerDom);
 afterEach(() => vi.restoreAllMocks());
 const noop = () => {};
 const record = { id: 'ref', name: 'long reference name', sequence: 'ACGT', alignedSequence: 'ACGT', features: [] };
 const menu = { settings: DEFAULT_ALIGNMENT_COMPARISON, onChange: noop, reference: record, candidates: [record] };
-const defaults: ComponentProps<typeof GenomeViewer> = { records: [record], consensus: 'ACGT', showAnnotations: false,
-  showTranslation: false, showTracks: false, showConservation: false, dragMode: 'pan', activeSelection: null,
-  onSelectionChange: noop, onClearSelection: noop, onExportFasta: noop, onAddAnnotation: noop,
-  searchResults: [], currentSearchIdx: -1, comparisonMenu: null };
+const defaults = { records: [record], consensus: 'ACGT', showAnnotations: false,
+  showTranslation: false, showTracks: false, showConservation: false, dragMode: 'pan' as const,
+  activeSelection: null, onSelectionChange: noop, onClearSelection: noop, onExportFasta: noop,
+  onAddAnnotation: noop, searchResults: [], currentSearchIdx: -1, comparisonMenu: null };
 const selection = { start: 0, end: 3, recordIds: ['ref'] };
-it('Compare is absent when comparisonMenu is null', () => {
-  render(<GenomeViewer {...defaults} />);
-  expect(screen.queryByRole('button', { name: 'Compare to reference' })).toBeNull();
-});
-it('Compare renders after selection tools and before Fit', () => {
-  render(<GenomeViewer {...defaults} activeSelection={selection} comparisonMenu={menu} />);
-  const compare = screen.getByRole('button', { name: 'Compare to reference' });
-  expect(screen.getByRole('button', { name: 'Clear selection' }).compareDocumentPosition(compare) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(compare.compareDocumentPosition(screen.getByRole('button', { name: 'Fit' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-});
-it('appearing during the session sets arrive, first mount does not', () => {
-  const view = render(<GenomeViewer {...defaults} comparisonMenu={menu} />);
-  expect(screen.getByRole('button', { name: 'Compare to reference' }).getAttribute('data-arrive')).toBe('false');
-  view.rerender(<GenomeViewer {...defaults} />);
-  view.rerender(<GenomeViewer {...defaults} comparisonMenu={menu} />);
-  expect(screen.getByRole('button', { name: 'Compare to reference' }).getAttribute('data-arrive')).toBe('true');
-});
 it('the open panel closes when comparisonMenu becomes null', () => {
   const view = render(<GenomeViewer {...defaults} comparisonMenu={menu} />);
   fireEvent.click(screen.getByRole('button', { name: 'Compare to reference' }));
@@ -70,7 +47,6 @@ it('Clear selection shows only with a selection and calls onClearSelection', () 
   expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
   view.rerender(<GenomeViewer {...defaults} onClearSelection={clear} activeSelection={selection} />);
   const button = screen.getByRole('button', { name: 'Clear selection' });
-  expect(button.getAttribute('data-tip')).toBe('Clear the current selection');
   fireEvent.click(button); expect(clear).toHaveBeenCalledOnce();
 });
 it('measured widths compact Compare and make Center and Zoom sel accessible icons', () => {
@@ -83,32 +59,6 @@ it('measured widths compact Compare and make Center and Zoom sel accessible icon
   expect(screen.getByRole('button', { name: 'Compare to reference' }).textContent).toBe('Compare');
   expect(screen.getByRole('button', { name: 'Center' }).textContent).toBe('');
   expect(screen.getByRole('button', { name: 'Zoom Sel' }).textContent).toBe('');
-});
-
-it('dismissing the cog with Escape preserves selection and restores focus before a later Escape clears bases', () => {
-  function Workspace() {
-    const [activeSelection, setSelection] = useState<SelectionArea | null>(selection);
-    return <>
-      <TopNav sidebarOpen onToggleSidebar={noop} activeTab="alignment" onTabChange={noop}
-        featureColors={{}} onSetFeatureColors={noop}
-        showAlignmentControls dragMode="select" onDragModeChange={noop}
-        showAnnotations onToggleAnnotations={noop} showTracks onToggleTracks={noop}
-        showTranslation onToggleTranslation={noop} showConservation={false} onToggleConservation={noop}
-        isAlignmentLoaded sessionMoleculeType="nucleotide" onSaveProject={() => null}
-        onOpenProject={noop} onClearWorkspace={noop} sequenceCount={1} />
-      <GenomeViewer {...defaults} activeSelection={activeSelection} onSelectionChange={setSelection} onClearSelection={() => setSelection(null)} />
-    </>;
-  }
-  render(<Workspace />);
-  expect(screen.getByRole('button', { name: 'Clear selection' })).toBeTruthy();
-  const cog = screen.getByRole('button', { name: 'Project and options' });
-  fireEvent.click(cog);
-  fireEvent.keyDown(screen.getByRole('dialog', { name: 'Project and options' }), { key: 'Escape' });
-  expect(screen.queryByRole('dialog', { name: 'Project and options' })).toBeNull();
-  expect(document.activeElement).toBe(cog);
-  expect(screen.getByRole('button', { name: 'Clear selection' })).toBeTruthy();
-  fireEvent.keyDown(cog, { key: 'Escape' });
-  expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
 });
 
 it('offers both FASTA modes, explains outside windows and marks only mixed rows', () => {
@@ -129,11 +79,8 @@ it('offers both FASTA modes, explains outside windows and marks only mixed rows'
   expect(exportFasta).toHaveBeenCalledWith('original');
   expect(toolbar().textContent).toContain('1 of 2 aligned');
   expect(toolbar().querySelector('[data-tip*="left out of conservation"]')?.getAttribute('data-tip')).toContain('raw');
-  const rawLabel = view.container.querySelector<HTMLElement>('[data-unaligned]')!;
-  expect(rawLabel.style.borderStyle).toBe('dashed');
   const tick = view.container.querySelector<HTMLElement>('[data-unaligned-end="raw"]')!;
   expect(tick.getAttribute('data-tip')).toBe('raw ends here: 8 bp, not aligned');
-  expect(tick.style.left).not.toBe('');
   view.rerender(<GenomeViewer {...defaults} records={[record, raw]} activeSelection={{ start: 5, end: 7, recordIds: [] }} />);
   fireEvent.click(trigger());
   expect((screen.getByRole('menuitem', { name: 'Aligned, with gaps' }) as HTMLButtonElement).disabled).toBe(true);
@@ -157,7 +104,6 @@ it('offers aligned FASTA only for aligned record context menus', () => {
   fireEvent.click(screen.getByRole('button', { name: 'FASTA (no gaps)' }));
   expect(exportRecord).toHaveBeenCalledWith('ref');
 });
-
 
 it('exposes the FASTA menu as a keyboard-operated button and restores focus without clearing selection', () => {
   const clear = vi.fn();

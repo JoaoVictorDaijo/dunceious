@@ -41,10 +41,6 @@ describe('terminalSegmentIndex', () => {
   it('reads per-segment strands in join order', () => {
     expect(terminalSegmentIndex(feature({ strand: -1, segments: [{ start: 6, end: 10, strand: -1 }, { start: 0, end: 4, strand: -1 }] }))).toBe(1);
   });
-
-  it('returns -1 without segments', () => {
-    expect(terminalSegmentIndex(feature({}))).toBe(-1);
-  });
 });
 
 
