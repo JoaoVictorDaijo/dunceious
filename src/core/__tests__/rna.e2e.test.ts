@@ -98,15 +98,16 @@ describe('RNA ingestion and export', () => {
 });
 
 describe('RNA codons and complements', () => {
-  it.each([1, 2, 3, 4, 5, 11])('translates all 64 RNA codons under table %i', (table) => {
-    // Biopython 1.88's recorded NCBI table 1 uses _ for stops and DNA codon keys (docs/standards/translation.md).
-    const standardCode: Readonly<Record<string, string>> = geneticCodeOracle.tables[1].codons;
+  it.each([1, 2, 3, 4, 5, 11] as const)('translates all 64 RNA codons under table %i', (table) => {
+    // Biopython 1.88's recorded NCBI tables use _ for stops and DNA codon keys (docs/standards/translation.md).
+    const recordedCode: Readonly<Record<string, string>> = geneticCodeOracle.tables[table].codons;
+    expect(Object.keys(recordedCode)).toHaveLength(64);
     for (const a of 'ACGU') for (const b of 'ACGU') for (const c of 'ACGU') {
       const codon = a + b + c;
       const dna = codon.replace(/U/g, 'T');
       const translated = translateSequence(codon.toLowerCase(), table);
       expect(translated).toBe(translateSequence(dna, table));
-      if (table === 1) expect(translated, codon).toBe(standardCode[dna]);
+      expect(translated, codon).toBe(recordedCode[dna]);
     }
   });
 
