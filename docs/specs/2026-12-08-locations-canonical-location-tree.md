@@ -603,7 +603,7 @@ accepts and stores as `_gffStrand` beside a minus part (`gff3ImportOrder.ts:103-
 `gff3.ts:546-571`), reads its rows' strands and drops the unstranded flag, with a notice naming
 the feature. Without the attribute,
 an extended row becomes a list of its two pieces even when it is the feature's only row, `join`
-unless `insdc_operator=order` says `order` (`gff3.ts:580`), and a
+unless `insdc_operator=order` says `order` (`gff3.ts:581`), and a
 legacy one-row `insdc_operator=order` keeps `order`. A CDS takes `/codon_start` from the phase of
 its first row in evaluation order (FMT-11), a legacy `insdc_site=true` row included, overriding a `codon_start` attribute, as
 today (`gff3.ts:605-608`). A site row keeps its phase in `gffPhases`, as today's cache does.
