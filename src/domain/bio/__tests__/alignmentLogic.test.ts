@@ -39,31 +39,18 @@ function makeRecord(id: string, sequence: string, alignedSequence?: string): Seq
 // ---------------------------------------------------------------------------
 
 describe('transposeCoordinates', () => {
-  it('returns 0 for position 0 in a gapless sequence', () => {
-    expect(transposeCoordinates(0, 'ACGT')).toBe(0);
-  });
-
-  it('maps correctly when there are no gaps', () => {
-    expect(transposeCoordinates(3, 'ACGT')).toBe(3);
-  });
-
-  it('accounts for leading gaps when mapping non-zero positions', () => {
+  it.each([
+    ['returns 0 for position 0 in a gapless sequence', 0, 'ACGT', 0],
+    ['maps correctly when there are no gaps', 3, 'ACGT', 3],
     // '--ACGT': ungappedCount first equals 1 at aligned index 3 (the 'C')
-    expect(transposeCoordinates(1, '--ACGT')).toBe(3);
-  });
-
-  it('accounts for internal gaps when mapping positions past the gap', () => {
+    ['accounts for leading gaps when mapping non-zero positions', 1, '--ACGT', 3],
     // 'AC--GT': 4 ungapped chars; ungappedCount first equals 4 at aligned index 6
-    expect(transposeCoordinates(4, 'AC--GT')).toBe(6);
-  });
-
-  it('returns alignedSeq.length when position equals sequence length', () => {
+    ['accounts for internal gaps when mapping positions past the gap', 4, 'AC--GT', 6],
     // 'ACGT' has 4 non-gap chars; pos 4 should return 4
-    expect(transposeCoordinates(4, 'ACGT')).toBe(4);
-  });
-
-  it('returns alignedSeq.length for a position beyond the sequence', () => {
-    expect(transposeCoordinates(10, 'ACGT')).toBe(4);
+    ['returns alignedSeq.length when position equals sequence length', 4, 'ACGT', 4],
+    ['returns alignedSeq.length for a position beyond the sequence', 10, 'ACGT', 4],
+  ] as const)('%s', (_label, position, aligned, expected) => {
+    expect(transposeCoordinates(position, aligned)).toBe(expected);
   });
 });
 

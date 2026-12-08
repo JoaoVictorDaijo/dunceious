@@ -36,44 +36,22 @@ function makeRecord(id: string, sequence: string, alignedSequence?: string): Seq
 // ---------------------------------------------------------------------------
 
 describe('transposeCoordinates', () => {
-  it('returns 0 for position 0 in a gapless sequence', () => {
-    expect(transposeCoordinates(0, 'ACGT')).toBe(0);
-  });
-
-  it('maps correctly in a gapless sequence', () => {
-    expect(transposeCoordinates(3, 'ACGT')).toBe(3);
-  });
-
-  it('accounts for leading gaps', () => {
+  it.each([
+    ['returns 0 for position 0 in a gapless sequence', 0, 'ACGT', 0],
+    ['maps correctly in a gapless sequence', 3, 'ACGT', 3],
     // '--ACGT': ungappedCount first equals 1 at aligned index 3 ('C')
-    expect(transposeCoordinates(1, '--ACGT')).toBe(3);
-  });
-
-  it('accounts for internal gaps past the gap region', () => {
+    ['accounts for leading gaps', 1, '--ACGT', 3],
     // 'AC--GT': 4 non-gap chars; ungappedCount reaches 4 at aligned index 6
-    expect(transposeCoordinates(4, 'AC--GT')).toBe(6);
-  });
-
-  it('returns alignedSeq.length when position equals sequence length', () => {
-    expect(transposeCoordinates(4, 'ACGT')).toBe(4);
-  });
-
-  it('returns alignedSeq.length for a position beyond the sequence', () => {
-    expect(transposeCoordinates(10, 'ACGT')).toBe(4);
-  });
-
-  it('returns 0 for an empty aligned sequence', () => {
-    expect(transposeCoordinates(0, '')).toBe(0);
-  });
-
-  it('returns 0 for position 0 even in an all-gap aligned sequence', () => {
+    ['accounts for internal gaps past the gap region', 4, 'AC--GT', 6],
+    ['returns alignedSeq.length when position equals sequence length', 4, 'ACGT', 4],
+    ['returns alignedSeq.length for a position beyond the sequence', 10, 'ACGT', 4],
+    ['returns 0 for an empty aligned sequence', 0, '', 0],
     // ungappedCount starts at 0 === originalPos(0), so index 0 is returned immediately
-    expect(transposeCoordinates(0, '----')).toBe(0);
-  });
-
-  it('returns alignedSeq.length for position 1 in an all-gap aligned sequence', () => {
+    ['returns 0 for position 0 even in an all-gap aligned sequence', 0, '----', 0],
     // ungappedCount never reaches 1 → falls through to return length(4)
-    expect(transposeCoordinates(1, '----')).toBe(4);
+    ['returns alignedSeq.length for position 1 in an all-gap aligned sequence', 1, '----', 4],
+  ] as const)('%s', (_label, position, aligned, expected) => {
+    expect(transposeCoordinates(position, aligned)).toBe(expected);
   });
 });
 
@@ -82,35 +60,30 @@ describe('transposeCoordinates', () => {
 // ---------------------------------------------------------------------------
 
 describe('buildAlignedSegments', () => {
-  it('returns a single segment when there are no internal gaps', () => {
-    expect(buildAlignedSegments('ACGTACGT', 0, 4)).toEqual([{ start: 0, end: 4 }]);
-  });
-
-  it('returns two segments when there is an internal gap', () => {
+  it.each([
+    ['returns a single segment when there are no internal gaps', 'ACGTACGT', 0, 4, [{ start: 0, end: 4 }]],
     // 'AC--GT': positions 0-5; window [0,6)
-    expect(buildAlignedSegments('AC--GT', 0, 6)).toEqual([
-      { start: 0, end: 2 },
-      { start: 4, end: 6 },
-    ]);
-  });
-
-  it('returns an empty array for an all-gap window', () => {
-    expect(buildAlignedSegments('----', 0, 4)).toEqual([]);
-  });
-
-  it('respects the window boundaries', () => {
+    [
+      'returns two segments when there is an internal gap',
+      'AC--GT', 0, 6, [
+        { start: 0, end: 2 },
+        { start: 4, end: 6 },
+      ],
+    ],
+    ['returns an empty array for an all-gap window', '----', 0, 4, []],
     // 'ACGTACGT': only look at window [2,6)
-    expect(buildAlignedSegments('ACGTACGT', 2, 6)).toEqual([{ start: 2, end: 6 }]);
-  });
-
-  it('handles trailing non-gap character properly', () => {
+    ['respects the window boundaries', 'ACGTACGT', 2, 6, [{ start: 2, end: 6 }]],
     // 'A-B': window [0,3): produces [0,1] and [2,3]
-    expect(buildAlignedSegments('A-B', 0, 3)).toEqual([
-      { start: 0, end: 1 },
-      { start: 2, end: 3 },
-    ]);
+    [
+      'handles trailing non-gap character properly',
+      'A-B', 0, 3, [
+        { start: 0, end: 1 },
+        { start: 2, end: 3 },
+      ],
+    ],
+  ] as const)('%s', (_label, aligned, start, end, expected) => {
+    expect(buildAlignedSegments(aligned, start, end)).toEqual(expected);
   });
-
 });
 
 // ---------------------------------------------------------------------------

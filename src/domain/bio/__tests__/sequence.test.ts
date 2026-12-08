@@ -98,46 +98,39 @@ describe('translateSequence', () => {
 });
 
 describe('extractCodingSequence', () => {
-  it('extracts a forward single-segment CDS', () => {
-    const { codingSeq, alignedIndices } = extractCodingSequence(
-      { strand: 1, start: 0, end: 3 }, 'ATGCCC',
-    );
-    expect(codingSeq).toBe('ATG');
-    expect(alignedIndices).toEqual([0, 1, 2]);
-  });
-  it('reverse-complements a minus-strand CDS and reverses the indices', () => {
-    const { codingSeq, alignedIndices } = extractCodingSequence(
-      { strand: -1, start: 0, end: 3 }, 'ATGCCC',
-    );
-    expect(codingSeq).toBe('CAT');
-    expect(alignedIndices).toEqual([2, 1, 0]);
-  });
-  it('splits a circular wrap-around (start > end) at the origin', () => {
-    const { codingSeq, alignedIndices } = extractCodingSequence(
-      { strand: 1, start: 4, end: 2 }, 'GGTTAA',
-    );
-    expect(codingSeq).toBe('AAGG');
-    expect(alignedIndices).toEqual([4, 5, 0, 1]);
-  });
-  it('skips gap characters', () => {
-    const { codingSeq, alignedIndices } = extractCodingSequence(
-      { strand: 1, start: 0, end: 5 }, 'AT-GC',
-    );
-    expect(codingSeq).toBe('ATGC');
-    expect(alignedIndices).toEqual([0, 1, 3, 4]);
+  it.each([
+    [
+      'extracts a forward single-segment CDS',
+      { strand: 1, start: 0, end: 3 }, 'ATGCCC', 'ATG', [0, 1, 2],
+    ],
+    [
+      'reverse-complements a minus-strand CDS and reverses the indices',
+      { strand: -1, start: 0, end: 3 }, 'ATGCCC', 'CAT', [2, 1, 0],
+    ],
+    [
+      'splits a circular wrap-around (start > end) at the origin',
+      { strand: 1, start: 4, end: 2 }, 'GGTTAA', 'AAGG', [4, 5, 0, 1],
+    ],
+    [
+      'skips gap characters',
+      { strand: 1, start: 0, end: 5 }, 'AT-GC', 'ATGC', [0, 1, 3, 4],
+    ],
+  ] as const)('%s', (_label, feature, sequence, expectedCoding, expectedIndices) => {
+    const { codingSeq, alignedIndices } = extractCodingSequence(feature, sequence);
+    expect(codingSeq).toBe(expectedCoding);
+    expect(alignedIndices).toEqual(expectedIndices);
   });
 });
 
 describe('detectEarlyStop', () => {
-  it('is false when there is no internal stop', () => {
-    expect(detectEarlyStop('ATGCCCGAG')).toBe(false);
+  it.each([
+    ['is false when there is no internal stop', 'ATGCCCGAG', false],
+    ['is false for a normal terminal stop', 'ATGCCCTAA', false],
+    ['is true for an internal stop before the last codon', 'ATGTAGGAG', true],
+  ] as const)('%s', (_label, sequence, expected) => {
+    expect(detectEarlyStop(sequence)).toBe(expected);
   });
-  it('is false for a normal terminal stop', () => {
-    expect(detectEarlyStop('ATGCCCTAA')).toBe(false);
-  });
-  it('is true for an internal stop before the last codon', () => {
-    expect(detectEarlyStop('ATGTAGGAG')).toBe(true);
-  });
+
   it('honours the genetic-code table when detecting internal stops', () => {
     // TGG TGA AAA: internal TGA is a stop under the standard code but Trp under table 2.
     expect(detectEarlyStop('TGGTGAAAA')).toBe(true);
@@ -179,14 +172,12 @@ describe('detectMoleculeType (canonical alphabet)', () => {
 });
 
 describe('classifyLocusMoleculeType', () => {
-  it('classifies an "aa" LOCUS as protein', () => {
-    expect(classifyLocusMoleculeType('LOCUS  P1  100 aa  linear  UNK 01-JAN-2020')).toBe('protein');
-  });
-  it('classifies an RNA molecule token as rna', () => {
-    expect(classifyLocusMoleculeType('LOCUS  R1  100 bp  mRNA  linear')).toBe('rna');
-  });
-  it('classifies a bp/DNA LOCUS as dna', () => {
-    expect(classifyLocusMoleculeType('LOCUS  D1  100 bp  DNA  linear')).toBe('dna');
+  it.each([
+    ['classifies an "aa" LOCUS as protein', 'LOCUS  P1  100 aa  linear  UNK 01-JAN-2020', 'protein'],
+    ['classifies an RNA molecule token as rna', 'LOCUS  R1  100 bp  mRNA  linear', 'rna'],
+    ['classifies a bp/DNA LOCUS as dna', 'LOCUS  D1  100 bp  DNA  linear', 'dna'],
+  ] as const)('%s', (_label, locus, expected) => {
+    expect(classifyLocusMoleculeType(locus)).toBe(expected);
   });
 });
 
@@ -239,14 +230,12 @@ describe('getOriginalPos', () => {
 });
 
 describe('isProteinSession', () => {
-  it('is true when any record is protein', () => {
-    expect(isProteinSession([{ moleculeType: 'dna' }, { moleculeType: 'protein' }])).toBe(true);
-  });
-  it('is false when no record is protein', () => {
-    expect(isProteinSession([{ moleculeType: 'dna' }, { moleculeType: 'rna' }])).toBe(false);
-  });
-  it('is false for an empty session', () => {
-    expect(isProteinSession([])).toBe(false);
+  it.each<[label: string, records: Parameters<typeof isProteinSession>[0], expected: boolean]>([
+    ['is true when any record is protein', [{ moleculeType: 'dna' }, { moleculeType: 'protein' }], true],
+    ['is false when no record is protein', [{ moleculeType: 'dna' }, { moleculeType: 'rna' }], false],
+    ['is false for an empty session', [], false],
+  ])('%s', (_label, records, expected) => {
+    expect(isProteinSession(records)).toBe(expected);
   });
 });
 
