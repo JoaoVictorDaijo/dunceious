@@ -24,6 +24,22 @@ import { createEbiClient } from '../ebiClient';
 afterEach(() => vi.useRealTimers());
 const signal = new AbortController().signal;
 
+function respond(body: string, init?: ResponseInit) {
+  return createEbiClient(vi.fn<typeof fetch>().mockResolvedValue(new Response(body, init)));
+}
+
+function abortableRequest() {
+  vi.useFakeTimers();
+  let requestSignal: AbortSignal | undefined;
+  const fetcher = vi.fn<typeof fetch>((_url, init) => {
+    requestSignal = init?.signal ?? undefined;
+    return new Promise<Response>((_resolve, reject) =>
+      requestSignal!.addEventListener('abort', () => reject(new Error('aborted'))),
+    );
+  });
+  return { client: createEbiClient(fetcher), get signal() { return requestSignal; } };
+}
+
 describe('EBI HTTP client', () => {
   it('submits URL-encoded fields once to the selected engine', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('job-1'));
@@ -38,8 +54,7 @@ describe('EBI HTTP client', () => {
   });
 
   it.each([400, 429, 503, 403])('classifies HTTP %i and parses XML', async status => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('<error><description>Try later</description></error>', { status, headers: { 'Retry-After': '90' } }));
-    const result = await createEbiClient(fetcher).status('kalign', 'job', signal);
+    const result = await respond('<error><description>Try later</description></error>', { status, headers: { 'Retry-After': '90' } }).status('kalign', 'job', signal);
     expect(result).toMatchObject({ kind: status === 400 ? 'rejected' : 'http', status, detail: 'Try later' });
     if (result.kind === 'http') {
       expect(result.transient).toBe(status === 429 || status === 503);
@@ -48,7 +63,7 @@ describe('EBI HTTP client', () => {
   });
 
   it('returns NOT_FOUND as a successful status body', async () => {
-    const client = createEbiClient(vi.fn<typeof fetch>().mockResolvedValue(new Response('NOT_FOUND')));
+    const client = respond('NOT_FOUND');
     expect(await client.status('muscle', 'missing', signal)).toEqual({ kind: 'ok', data: 'NOT_FOUND' });
   });
 
@@ -58,41 +73,28 @@ describe('EBI HTTP client', () => {
   });
 
   it('aborts a single request after 30 seconds', async () => {
-    vi.useFakeTimers();
-    let requestSignal: AbortSignal | undefined;
-    const fetcher = vi.fn<typeof fetch>().mockImplementation((_url, init) => {
-      requestSignal = init?.signal as AbortSignal;
-      return new Promise((_resolve, reject) => requestSignal!.addEventListener('abort', () => reject(new Error('aborted'))));
-    });
-    const pending = createEbiClient(fetcher).result('mafft', 'job', 'out', signal);
+    const request = abortableRequest();
+    const pending = request.client.result('mafft', 'job', 'out', signal);
     await vi.advanceTimersByTimeAsync(30000);
     expect(await pending).toMatchObject({ kind: 'network' });
-    expect(requestSignal?.aborted).toBe(true);
+    expect(request.signal?.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('gives a submit 120 seconds before aborting, so a slow upload is not retried into a duplicate job', async () => {
-    vi.useFakeTimers();
-    let requestSignal: AbortSignal | undefined;
-    const fetcher = vi.fn<typeof fetch>().mockImplementation((_url, init) => {
-      requestSignal = init?.signal as AbortSignal;
-      return new Promise((_resolve, reject) => requestSignal!.addEventListener('abort', () => reject(new Error('aborted'))));
-    });
-    const pending = createEbiClient(fetcher).submit('mafft', { email: 'a@x.org', sequence: '>s1\nAC\n' }, signal);
+    const request = abortableRequest();
+    const pending = request.client.submit('mafft', { email: 'a@x.org', sequence: '>s1\nAC\n' }, signal);
     await vi.advanceTimersByTimeAsync(119_999);
-    expect(requestSignal?.aborted).toBe(false);
+    expect(request.signal?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(await pending).toMatchObject({ kind: 'network' });
-    expect(requestSignal?.aborted).toBe(true);
+    expect(request.signal?.aborted).toBe(true);
   });
 
   it('forwards cancellation and cleans up its timeout', async () => {
-    vi.useFakeTimers();
+    const { client } = abortableRequest();
     const controller = new AbortController();
-    const fetcher = vi.fn<typeof fetch>().mockImplementation((_url, init) => new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(new Error('cancelled')));
-    }));
-    const pending = createEbiClient(fetcher).status('mafft', 'job', controller.signal);
+    const pending = client.status('mafft', 'job', controller.signal);
     controller.abort();
     expect(await pending).toMatchObject({ kind: 'network' });
     expect(vi.getTimerCount()).toBe(0);
@@ -103,26 +105,22 @@ describe('EBI HTTP client error responses', () => {
   it.each([
     ['2', 2000], ['0', 0], ['Wed, 21 Oct 2026 07:28:00 GMT', undefined], ['soon', undefined],
   ])('reads Retry-After %j on a 429 as %s ms', async (header, expected) => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('busy', { status: 429, headers: { 'Retry-After': header } }));
-    const result = await createEbiClient(fetcher).status('mafft', 'job', signal);
+    const result = await respond('busy', { status: 429, headers: { 'Retry-After': header } }).status('mafft', 'job', signal);
     expect(result).toEqual({ kind: 'http', status: 429, detail: 'busy', transient: true, retryAfterMs: expected });
   });
 
   it('ignores Retry-After on a 5xx other than 503', async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('boom', { status: 500, headers: { 'Retry-After': '2' } }));
-    expect(await createEbiClient(fetcher).status('mafft', 'job', signal)).toEqual({ kind: 'http', status: 500, detail: 'boom', transient: true, retryAfterMs: undefined });
+    expect(await respond('boom', { status: 500, headers: { 'Retry-After': '2' } }).status('mafft', 'job', signal)).toEqual({ kind: 'http', status: 500, detail: 'boom', transient: true, retryAfterMs: undefined });
   });
 
   it('reduces an HTML error page to its title so no markup reaches the user', async () => {
     const page = '<!DOCTYPE html>\n<html><head><title>502 Bad Gateway</title><style>h1 { color: red }</style></head>\n<body><h1>Bad Gateway</h1><p>The proxy got an invalid response.</p></body></html>';
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(page, { status: 502 }));
-    expect(await createEbiClient(fetcher).status('mafft', 'job', signal)).toMatchObject({ kind: 'http', status: 502, detail: '502 Bad Gateway' });
+    expect(await respond(page, { status: 502 }).status('mafft', 'job', signal)).toMatchObject({ kind: 'http', status: 502, detail: '502 Bad Gateway' });
   });
 
   it('falls back to the bounded visible text of an HTML error page without a title', async () => {
     const page = `<html><body><h1>Service Unavailable</h1><script>track('x < y')</script><p>Back soon. ${'Sorry. '.repeat(40)}</p></body></html>`;
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(page, { status: 503 }));
-    const result = await createEbiClient(fetcher).status('mafft', 'job', signal);
+    const result = await respond(page, { status: 503 }).status('mafft', 'job', signal);
     const detail = result.kind === 'http' ? result.detail : '';
     expect(detail).toMatch(/^Service Unavailable Back soon\. Sorry\./);
     expect(detail).not.toMatch(/[<>]|track/);
@@ -130,7 +128,6 @@ describe('EBI HTTP client error responses', () => {
   });
 
   it('keeps a plain-text error body that is not HTML', async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('  Upstream timed out  ', { status: 504 }));
-    expect(await createEbiClient(fetcher).status('mafft', 'job', signal)).toMatchObject({ kind: 'http', status: 504, detail: 'Upstream timed out' });
+    expect(await respond('  Upstream timed out  ', { status: 504 }).status('mafft', 'job', signal)).toMatchObject({ kind: 'http', status: 504, detail: 'Upstream timed out' });
   });
 });

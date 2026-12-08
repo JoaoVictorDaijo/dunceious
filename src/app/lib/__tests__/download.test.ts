@@ -18,52 +18,32 @@
  * along with Dunceious.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+import { Blob } from 'node:buffer';
 import { downloadBlob } from '../download';
 
-describe('downloadBlob', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('downloads the original bytes under the requested filename and releases the URL', async () => {
+  const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:mock-url');
+  const revokeObjectURL = vi.fn();
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.isConnected).toBe(true);
   });
+  vi.stubGlobal('Blob', Blob);
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
 
-  it('wires content and mimeType into a Blob, clicks the anchor, and revokes the URL', () => {
-    const click = vi.fn();
-    const anchor: Record<string, unknown> = { click };
-    const createElement = vi.fn(() => anchor);
-    const appendChild = vi.fn();
-    const removeChild = vi.fn();
-    const createObjectURL = vi.fn((_blob: unknown) => 'blob:mock-url');
-    const revokeObjectURL = vi.fn();
-    const blobs: Array<{ parts: unknown; opts: unknown }> = [];
-    class BlobStub {
-      parts: unknown;
-      opts: unknown;
-      constructor(parts: unknown, opts: unknown) {
-        this.parts = parts;
-        this.opts = opts;
-        blobs.push(this);
-      }
-    }
+  downloadBlob('hello', 'out.txt', 'text/plain');
 
-    vi.stubGlobal('document', { createElement, body: { appendChild, removeChild } });
-    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
-    vi.stubGlobal('Blob', BlobStub);
-
-    downloadBlob('hello', 'out.txt', 'text/plain');
-
-    // Blob is built from the content + mimeType and handed to createObjectURL.
-    expect(blobs).toHaveLength(1);
-    expect(blobs[0].parts).toEqual(['hello']);
-    expect(blobs[0].opts).toEqual({ type: 'text/plain' });
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(createObjectURL.mock.calls[0][0]).toBeInstanceOf(BlobStub);
-    // Anchor wiring + lifecycle.
-    expect(createElement).toHaveBeenCalledWith('a');
-    expect(anchor.href).toBe('blob:mock-url');
-    expect(anchor.download).toBe('out.txt');
-    expect(appendChild).toHaveBeenCalledWith(anchor);
-    expect(click).toHaveBeenCalledTimes(1);
-    expect(removeChild).toHaveBeenCalledWith(anchor);
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
-  });
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  const [[blob]] = createObjectURL.mock.calls;
+  expect(await blob.text()).toBe('hello');
+  expect(blob.type).toBe('text/plain');
+  expect(click).toHaveBeenCalledTimes(1);
+  expect(click.mock.contexts[0]).toMatchObject({ href: 'blob:mock-url', download: 'out.txt', isConnected: false });
+  expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
 });
