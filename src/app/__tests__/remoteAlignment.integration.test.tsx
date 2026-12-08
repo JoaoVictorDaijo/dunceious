@@ -113,6 +113,18 @@ describe('remote alignment application integration', () => {
     expect(captured.sidebar!.logs.some(log => log.includes('External alignment applied successfully (3 columns).'))).toBe(true);
     expect(captured.sidebar!.isAlignmentLocked).toBe(false);
   });
+  it('closes a successful minimized alignment after four seconds', async () => {
+    await start();
+    vi.useFakeTimers();
+    await act(async () => finish({ kind: 'ok', data: 'FINISHED' }));
+
+    const pill = { name: 'Aligned — Open alignment job monitor' };
+    expect(screen.getByRole('button', pill)).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(3999); });
+    expect(screen.getByRole('button', pill)).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.queryByRole('button', pill)).toBeNull();
+  });
   it('keeps the failure pill until opened and releases locks', async () => {
     await start(); vi.useFakeTimers();
     await act(async () => finish({ kind: 'ok', data: 'NOT_FOUND' }));
