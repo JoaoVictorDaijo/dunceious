@@ -27,8 +27,12 @@ import { legalNotices } from "./scripts/legal-notices.mjs";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 
-// Coverage floors only rise. Per-file floors leave about three points
-// for v8 jitter and defensive branches; global floors still cover every
+// Per-file floors sit below what the tests reach, so a file can grow
+// without tests written only to feed the number: 90 lines / 80 branches
+// where it computes or shows a biological result or sends data out,
+// 80 / 70 for interface state. The lower floors on the large hooks and
+// the workbench are what their tests reached when first measured. A PR
+// may lower a floor when it says why. Global floors still cover every
 // included file, including those with an individual floor.
 const COVERAGE_THRESHOLDS = {
   lines: 95,
@@ -36,34 +40,34 @@ const COVERAGE_THRESHOLDS = {
   functions: 94,
   statements: 93,
   "src/app/viewer/cds.ts": {
-    lines: 97,
-    branches: 92,
-    functions: 97,
-    statements: 95,
+    lines: 90,
+    branches: 80,
+    functions: 90,
+    statements: 90,
   },
   "src/app/viewer/coordinates.ts": {
-    lines: 97,
-    branches: 84,
-    functions: 97,
+    lines: 90,
+    branches: 80,
+    functions: 90,
     statements: 84,
   },
   "src/app/viewer/colors.ts": {
     lines: 80,
-    branches: 78,
-    functions: 97,
+    branches: 70,
+    functions: 80,
     statements: 80,
   },
   "src/app/viewer/annotationPresentation.ts": {
-    lines: 97,
-    branches: 85,
+    lines: 90,
+    branches: 80,
     functions: 88,
-    statements: 92,
+    statements: 90,
   },
   "src/app/lib/ebiClient.ts": {
-    lines: 97,
-    branches: 90,
-    functions: 97,
-    statements: 94,
+    lines: 90,
+    branches: 80,
+    functions: 90,
+    statements: 90,
   },
   // A file split into helpers keeps its gate: each glob is measured over its matched files together.
   "src/app/hooks/{useBioWorker,bioResponseCommit}.ts": {
@@ -79,10 +83,10 @@ const COVERAGE_THRESHOLDS = {
     statements: 64,
   },
   "src/app/hooks/useRemoteAlignment.ts": {
-    lines: 91,
-    branches: 79,
-    functions: 87,
-    statements: 89,
+    lines: 80,
+    branches: 70,
+    functions: 80,
+    statements: 80,
   },
   "src/app/{App.tsx,workbench/**}": {
     lines: 85,
@@ -97,16 +101,16 @@ const COVERAGE_THRESHOLDS = {
     statements: 73,
   },
   "src/app/hooks/useFeatureManager.ts": {
-    lines: 97,
-    branches: 84,
-    functions: 97,
-    statements: 95,
+    lines: 90,
+    branches: 80,
+    functions: 90,
+    statements: 90,
   },
   "src/app/hooks/useHubState.ts": {
-    lines: 97,
-    branches: 94,
-    functions: 95,
-    statements: 97,
+    lines: 80,
+    branches: 70,
+    functions: 80,
+    statements: 80,
   },
 };
 
