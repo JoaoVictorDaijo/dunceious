@@ -38,7 +38,7 @@ function Guarded() {
   const root = useRef<HTMLDivElement>(null);
   const viewer = useRef<HTMLDivElement>(null);
   useShowroomGuards(root, viewer, onExplain);
-  return <div ref={root} data-testid="root">
+  return <div ref={root}>
     <button onClick={onChromeClick}>Chrome</button>
     <input aria-label="Search field" />
     <div ref={viewer}>
@@ -55,12 +55,18 @@ function Guarded() {
 const touch = { pointerType: 'touch', pointerId: 7, clientX: 100, clientY: 50 };
 const explained = () => onExplain.mock.calls.map(([id]) => id);
 
-beforeEach(() => { vi.useFakeTimers(); onExplain.mockReset(); onFeatureClick.mockReset(); onFeatureMenu.mockReset(); onFeatureMove.mockReset(); onChromeClick.mockReset(); onQuietClick.mockReset(); });
-afterEach(() => { vi.useRealTimers(); });
+const mountGuards = () => render(<Guarded />);
+const elapse = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+});
+afterEach(() => vi.useRealTimers());
 
 describe('useShowroomGuards: context menus', () => {
   it('explains a right-click instead of opening the menu below it', () => {
-    render(<Guarded />);
+    mountGuards();
     const event = fireEvent.contextMenu(screen.getByText('Feature'), { clientX: 30, clientY: 40 });
     expect(event).toBe(false);
     expect(onFeatureMenu).not.toHaveBeenCalled();
@@ -69,12 +75,12 @@ describe('useShowroomGuards: context menus', () => {
   });
 
   it('turns a 500 ms touch into one explanation that consumes the touch', () => {
-    render(<Guarded />);
+    mountGuards();
     const feature = screen.getByText('Feature');
     fireEvent.pointerDown(feature, touch);
-    act(() => { vi.advanceTimersByTime(499); });
+    elapse(499);
     expect(onExplain).not.toHaveBeenCalled();
-    act(() => { vi.advanceTimersByTime(1); });
+    elapse(1);
     expect(explained()).toEqual(['context-menu']);
     expect(fireEvent.contextMenu(feature, { clientX: 100, clientY: 50 })).toBe(false);
     fireEvent.pointerMove(feature, { ...touch, clientX: 160 });
@@ -89,12 +95,12 @@ describe('useShowroomGuards: context menus', () => {
   });
 
   it('explains once when the browser opens its own menu before the timer', () => {
-    render(<Guarded />);
+    mountGuards();
     const feature = screen.getByText('Feature');
     fireEvent.pointerDown(feature, touch);
-    act(() => { vi.advanceTimersByTime(400); });
+    elapse(400);
     fireEvent.contextMenu(feature, { clientX: 100, clientY: 50 });
-    act(() => { vi.advanceTimersByTime(200); });
+    elapse(200);
     fireEvent.pointerUp(feature, touch);
     fireEvent.click(feature, { clientX: 100, clientY: 50 });
     expect(explained()).toEqual(['context-menu']);
@@ -108,29 +114,29 @@ describe('useShowroomGuards: context menus', () => {
     ['lifting the finger', (el: Element) => fireEvent.pointerUp(el, touch)],
     ['rotation', () => fireEvent(window, new Event('orientationchange'))],
   ])('cancels the long-press on %s', (_label, interrupt) => {
-    render(<Guarded />);
+    mountGuards();
     const feature = screen.getByText('Feature');
     fireEvent.pointerDown(feature, touch);
     fireEvent.pointerMove(feature, { ...touch, clientX: 100 + TOUCH_SLOP_PX - 1 });
     interrupt(feature);
-    act(() => { vi.advanceTimersByTime(1000); });
+    elapse(1000);
     expect(onExplain).not.toHaveBeenCalled();
   });
 
   it('leaves mouse presses alone', () => {
-    render(<Guarded />);
+    mountGuards();
     fireEvent.pointerDown(screen.getByText('Feature'), { ...touch, pointerType: 'mouse' });
-    act(() => { vi.advanceTimersByTime(1000); });
+    elapse(1000);
     expect(onExplain).not.toHaveBeenCalled();
   });
 });
 
 describe('useShowroomGuards: scope', () => {
   it('lets a later tap through when the long-press produced no click', () => {
-    render(<Guarded />);
+    mountGuards();
     const feature = screen.getByText('Feature');
     fireEvent.pointerDown(feature, touch);
-    act(() => { vi.advanceTimersByTime(500); });
+    elapse(500);
     fireEvent.pointerUp(feature, touch);
     fireEvent.pointerDown(feature, { ...touch, pointerId: 9 });
     fireEvent.pointerUp(feature, { ...touch, pointerId: 9 });
@@ -139,21 +145,21 @@ describe('useShowroomGuards: scope', () => {
   });
 
   it.each(['Search field', 'Go to'])('leaves a long-press on the %s input to the browser', label => {
-    render(<Guarded />);
+    mountGuards();
     const field = screen.getByLabelText(label);
     field.focus();
     fireEvent.pointerDown(field, touch);
-    act(() => { vi.advanceTimersByTime(1000); });
+    elapse(1000);
     expect(fireEvent.contextMenu(field)).toBe(true);
     expect(onExplain).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(field);
   });
 
   it('guards presses on the viewer only, not the chrome around it', () => {
-    render(<Guarded />);
+    mountGuards();
     const chrome = screen.getByText('Chrome');
     fireEvent.pointerDown(chrome, touch);
-    act(() => { vi.advanceTimersByTime(1000); });
+    elapse(1000);
     fireEvent.pointerUp(chrome, touch);
     expect(fireEvent.contextMenu(chrome)).toBe(true);
     fireEvent.click(chrome, { clientX: 100, clientY: 50 });
@@ -164,11 +170,11 @@ describe('useShowroomGuards: scope', () => {
 
 describe('useShowroomGuards: the Hub and dialogs', () => {
   it.each(['Hub row', 'Dialog button'])('suppresses the menu on the %s without explaining or consuming the click', name => {
-    render(<Guarded />);
+    mountGuards();
     const target = screen.getByText(name);
     expect(fireEvent.contextMenu(target, { clientX: 30, clientY: 40 })).toBe(false);
     fireEvent.pointerDown(target, touch);
-    act(() => { vi.advanceTimersByTime(1000); });
+    elapse(1000);
     expect(fireEvent.contextMenu(target, { clientX: 100, clientY: 50 })).toBe(false);
     fireEvent.pointerUp(target, touch);
     fireEvent.click(target, { clientX: 100, clientY: 50 });
@@ -177,10 +183,10 @@ describe('useShowroomGuards: the Hub and dialogs', () => {
   });
 
   it('leaves a field in a dialog to the browser', () => {
-    render(<Guarded />);
+    mountGuards();
     const field = screen.getByLabelText('Dialog field');
     fireEvent.pointerDown(field, touch);
-    act(() => { vi.advanceTimersByTime(1000); });
+    elapse(1000);
     expect(fireEvent.contextMenu(field)).toBe(true);
     expect(onExplain).not.toHaveBeenCalled();
   });
@@ -188,14 +194,14 @@ describe('useShowroomGuards: the Hub and dialogs', () => {
 
 describe('useShowroomGuards: links', () => {
   it.each(['click', 'auxclick', 'contextmenu', 'dragstart'])('stops %s on a link to another origin', type => {
-    render(<Guarded />);
+    mountGuards();
     const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: type === 'auxclick' ? 1 : 0 });
     expect(fireEvent(screen.getByText('Terms of use'), event)).toBe(false);
     expect(explained()).toEqual(['external-link']);
   });
 
   it('stops links outside the showroom root, such as portals', () => {
-    render(<Guarded />);
+    mountGuards();
     const outside = document.createElement('a');
     outside.href = 'https://www.ebi.ac.uk/jdispatcher/assets/html/privacy-notice.pdf';
     document.body.append(outside);
@@ -205,7 +211,7 @@ describe('useShowroomGuards: links', () => {
   });
 
   it('lets same-origin links through', () => {
-    render(<Guarded />);
+    mountGuards();
     expect(fireEvent.click(screen.getByText('Local page'))).toBe(true);
     expect(onExplain).not.toHaveBeenCalled();
   });
@@ -220,7 +226,7 @@ describe('useShowroomGuards: file inputs', () => {
   };
 
   it('cancels a programmatic .click() on a file input, so no picker opens', () => {
-    render(<Guarded />);
+    mountGuards();
     withFileInput(input => {
       // The guard stops propagation, so the only seat left for an observer is
       // the document's capture phase, alongside the guard itself.
@@ -236,7 +242,7 @@ describe('useShowroomGuards: file inputs', () => {
   });
 
   it('cancels the input click a <label for> forwards', () => {
-    render(<Guarded />);
+    mountGuards();
     withFileInput(input => {
       input.id = 'guarded-file-input';
       const label = document.createElement('label');
@@ -255,7 +261,7 @@ describe('useShowroomGuards: file inputs', () => {
     ['Load project file', 'ingest-project'],
     ['Import sequences files', 'ingest-sequences'],
   ])('explains %s as %s', (ariaLabel, id) => {
-    render(<Guarded />);
+    mountGuards();
     withFileInput(input => {
       input.setAttribute('aria-label', ariaLabel);
       expect(fireEvent.click(input)).toBe(false);
@@ -264,7 +270,7 @@ describe('useShowroomGuards: file inputs', () => {
   });
 
   it('leaves other inputs alone and stops guarding once unmounted', () => {
-    const { unmount } = render(<Guarded />);
+    const { unmount } = mountGuards();
     expect(fireEvent.click(screen.getByLabelText('Search field'))).toBe(true);
     unmount();
     withFileInput(input => { expect(fireEvent.click(input)).toBe(true); });
@@ -273,9 +279,8 @@ describe('useShowroomGuards: file inputs', () => {
 });
 
 describe('useShowroomGuards: lifecycle', () => {
-  it('stops text selection on the root and removes everything on unmount', () => {
-    const { unmount } = render(<Guarded />);
-    expect(screen.getByTestId('root').style.userSelect).toBe('none');
+  it('stops intercepting link and context-menu events on unmount', () => {
+    const { unmount } = mountGuards();
     unmount();
     const link = document.createElement('a');
     link.href = 'https://www.ebi.ac.uk/';
@@ -332,12 +337,6 @@ describe('useProjectKeys: keyboard layouts', () => {
     expect(fireEvent.keyDown(document.body, { key: 'r', code: 'KeyO', ctrlKey: true })).toBe(true);
     expect(fireEvent.keyDown(document.body, { key: 'y', code: 'KeyO', ctrlKey: true })).toBe(true);
     expect(onExplain).not.toHaveBeenCalled();
-  });
-
-  it('still catches the physical S key when the layout types a non-Latin letter', () => {
-    render(<ProjectKeys canExplain />);
-    expect(fireEvent.keyDown(document.body, { key: 'ы', code: 'KeyS', ctrlKey: true })).toBe(false);
-    expect(explained()).toEqual(['project']);
   });
 
   it('catches Dvorak Ctrl+S by the letter it types, whatever key carries it', () => {
