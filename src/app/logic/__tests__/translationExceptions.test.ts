@@ -23,7 +23,16 @@ import { expect, it } from 'vitest';
 import { parseGenBank, exportToGenBank } from '@/src/core/genbank';
 import { parseGFF3, exportToGff3 } from '@/src/core/formats/gff3';
 import { saveEditedFeature } from '../featureManager';
-import { conceptualTranslation } from '@/src/domain/bio/translation';
+import { checkTranslation, conceptualTranslation, translationWarning } from '@/src/domain/bio/translation';
+import { sliceRecordsBySelection } from '@/src/domain/bio/intervals';
+import type { SeqRecord } from '@/src/domain/bio/types';
+import { handleBioMessage } from '@/src/workers/handlers/bio';
+import { applyAnnotations } from '../bioResponse';
+import { parseProject, serializeProject } from '../projectFile';
+
+const encodeProject = (records: SeqRecord[]) =>
+  serializeProject({ records, featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false });
+
 const gb = (second = '(pos:7..9,aa:Pyl)') => `LOCUS       r 15 bp DNA linear
 ACCESSION   R
 VERSION     R.1
@@ -73,8 +82,7 @@ it('defensive writer refuses malformed assertion without creating a forged quali
   expect(() => exportToGenBank(records)).toThrow(/CDS c.*garbage.*expected/);
 });
 
-it('slices code breaks on copies and reports the clipped CDS and each lost occurrence', async () => {
-  const { sliceRecordsBySelection } = await import('@/src/domain/bio/intervals');
+it('slices code breaks on copies and reports the clipped CDS and each lost occurrence', () => {
   const record = parseGenBank(gb()).records[0];
   const full = sliceRecordsBySelection([record], 0, 15);
   expect(full.losses).toEqual([]);
@@ -97,8 +105,7 @@ it('ordinary text quotes and slash fragments round-trip with bounded safe contin
   expect(cds.metadata?.translation).toBe('MUOP');
 });
 
-it('real worker refuses malformed code breaks before success and preserves exact identities on allowed input', async () => {
-  const { handleBioMessage } = await import('@/src/workers/handlers/bio');
+it('real worker refuses malformed code breaks before success and preserves exact identities on allowed input', () => {
   const allowed = handleBioMessage({ type: 'PARSE_GENBANK', filename: 'c.gb', content: gb() });
   expect(allowed.type).toBe('PARSE_SUCCESS');
   if (allowed.type !== 'PARSE_SUCCESS') throw new Error('import refused');
@@ -107,11 +114,10 @@ it('real worker refuses malformed code breaks before success and preserves exact
   const denied = handleBioMessage({ type: 'PARSE_GENBANK', filename: 'c.gb', content: gb('(pos:7..8,aa:Pyl)') + gb() });
   expect(denied).toMatchObject({ type: 'PARSE_REFUSED', findings: expect.arrayContaining([expect.objectContaining({ tier: 'refuse', message: expect.stringMatching(/CDS c.*7\.\.8.*incomplete codon/) })]) });
 });
-it('format-2 round-trip strips forged caches and rechecks the adjusted product', async () => {
-  const { serializeProject, parseProject } = await import('../projectFile');
+it('format-2 round-trip strips forged caches and rechecks the adjusted product', () => {
   const records = parseGenBank(gb()).records;
   records[0].features[0].metadata!._translationCheck = '{"status":"ok","residues":"FAKE"}';
-  const text = serializeProject({ records, featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false });
+  const text = encodeProject(records);
   expect(text).not.toContain('_translationCheck');
   const loaded = parseProject(text);
   expect(loaded.ok).toBe(true);
@@ -128,8 +134,7 @@ it('reverse invalidation drops explicit contrary orientation; inherited minus re
   expect(notices.join(' ')).toMatch(/complement.*orientation.*removed before Save/);
 });
 
-it('attachment drops unusable breaks with visible notices while /exception suppresses only mismatch', async () => {
-  const { checkTranslation, translationWarning } = await import('@/src/domain/bio/translation');
+it('attachment drops unusable breaks with visible notices while /exception suppresses only mismatch', () => {
   const record = parseGenBank(gb()).records[0];
   const feature = { ...record.features[0], translationExceptions: ['(pos:40..42,aa:Sec)', '(pos:4..6,aa:Sec)', '(pos:7..9,aa:Pyl)'], metadata: { ...record.features[0].metadata, exception: 'RNA editing' } };
   const checked = checkTranslation(feature, record);
@@ -161,27 +166,23 @@ it('wraps compact qualified split-codon exceptions after commas and accepts spac
   expect(conceptualTranslation(otherReader.features.find(feature => feature.type === 'CDS')!, otherReader)).toMatchObject({ residues: 'MU' });
 });
 
-it('refuses malformed repeated visits before dropping valid repeated triplets', async () => {
-  const { handleBioMessage } = await import('@/src/workers/handlers/bio');
+it('refuses malformed repeated visits before dropping valid repeated triplets', () => {
   const input = (value: string) => gb(value).replace('1..15', 'join(1..6,4..9)').replace('                     /transl_except=(pos:R.1:4..6,aa:Sec)\n', '');
   expect(handleBioMessage({ type: 'PARSE_GENBANK', filename: 'r.gb', content: input('(pos:4..5,aa:Sec)') + gb() })).toMatchObject({ type: 'PARSE_REFUSED', findings: expect.arrayContaining([expect.objectContaining({ tier: 'refuse', message: expect.stringMatching(/CDS c.*4\.\.5.*incomplete codon/) })]) });
   const allowed = handleBioMessage({ type: 'PARSE_GENBANK', filename: 'r.gb', content: input('(pos:4..6,aa:Sec)') });
   expect(allowed).toMatchObject({ type: 'PARSE_SUCCESS', findings: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('repeated base visits') })]) });
 });
-it('preserves per-position strand and malformed shape through full selection', async () => {
-  const { sliceRecordsBySelection } = await import('@/src/domain/bio/intervals');
-  const { serializeProject, parseProject } = await import('../projectFile');
+it('preserves per-position strand and malformed shape through full selection', () => {
   const malformed = { id: 'r', name: 'r', sequence: 'ATGTGATAA', features: [{ type: 'CDS', name: 'c', start: 0, end: 9, strand: 1 as const, segments: [{ start: 0, end: 9 }], translationExceptions: ['(pos:join(complement(4),5..6),aa:Sec)'] }] };
   const bad = sliceRecordsBySelection([malformed], 0, 9);
   expect(bad.records[0].features[0].translationExceptions).toEqual(malformed.features[0].translationExceptions);
   expect(bad.losses).toMatchObject([{ raw: '(pos:join(complement(4),5..6),aa:Sec)', reason: expect.stringContaining('orientation') }]);
   expect(conceptualTranslation(bad.records[0].features[0], bad.records[0])).toMatchObject({ status: 'unavailable' });
-  const encode = (records: typeof bad.records) => serializeProject({ records, featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false });
-  expect(parseProject(encode(bad.records))).toMatchObject({ ok: false, message: expect.stringMatching(/CDS c.*complement.*orientation/) });
+  expect(parseProject(encodeProject(bad.records))).toMatchObject({ ok: false, message: expect.stringMatching(/CDS c.*complement.*orientation/) });
   const mixed = { id: 'm', name: 'm', sequence: 'ATGTNNNNNTC', features: [{ type: 'CDS', name: 'c', start: 0, end: 11, strand: 1 as const, segments: [{ start: 0, end: 4, strand: 1 as const }, { start: 9, end: 11, strand: -1 as const }], translationExceptions: ['(pos:join(4,complement(10..11)),aa:Sec)'] }] };
   const good = sliceRecordsBySelection([mixed], 0, 11);
   expect(good.records[0].features[0].translationExceptions).toEqual(['(pos:join(4,complement(10..11)),aa:Sec)']);
-  const loaded = parseProject(encode(good.records));
+  const loaded = parseProject(encodeProject(good.records));
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) throw new Error(loaded.message);
   expect(conceptualTranslation(loaded.project.records[0].features[0], loaded.project.records[0])).toMatchObject({ residues: 'MU' });
@@ -193,16 +194,14 @@ it('shifts code breaks on plain move and recomputes the moved CDS', () => {
   expect(saved[0].features[0]).toMatchObject({ translationExceptions: ['(pos:13..15,aa:Sec)'], metadata: { translation: 'MU', _translationSource: 'computed' } });
   expect(feature.translationExceptions).toEqual(['(pos:4..6,aa:Sec)']);
 });
-it('strictly refuses malformed GFF3 syntax and project geometry with the literal reason', async () => {
-  const { parseProject, serializeProject } = await import('../projectFile');
+it('strictly refuses malformed GFF3 syntax and project geometry with the literal reason', () => {
   expect(() => parseGFF3('r\t.\tCDS\t1\t9\t.\t+\t0\tID=c;transl_except=garbage')).toThrow(/CDS c.*garbage.*expected/);
   const record = parseGenBank(gb()).records[0];
   record.features[0].translationExceptions = ['(pos:4..5,aa:Sec)'];
-  expect(parseProject(serializeProject({ records: [record], featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false }))).toMatchObject({ ok: false, message: expect.stringMatching(/CDS c.*4\.\.5.*incomplete codon/) });
+  expect(parseProject(encodeProject([record]))).toMatchObject({ ok: false, message: expect.stringMatching(/CDS c.*4\.\.5.*incomplete codon/) });
 });
 
-it('GFF3 geometry refusal is atomic across matched records', async () => {
-  const { applyAnnotations } = await import('../bioResponse');
+it('GFF3 geometry refusal is atomic across matched records', () => {
   const records = [{ id: 'a', name: 'a', sequence: 'ATGTGATAA', features: [] }, { id: 'b', name: 'b', sequence: 'ATGTGATAA', features: [] }];
   const parsed = parseGFF3('a\t.\tCDS\t1\t9\t.\t+\t0\tID=valid;transl_except=(pos:4..6%2Caa:Sec)\nb\t.\tCDS\t1\t9\t.\t+\t0\tID=bad;transl_except=(pos:5..7%2Caa:Sec)');
   const result = applyAnnotations(records, parsed.features);
@@ -210,16 +209,14 @@ it('GFF3 geometry refusal is atomic across matched records', async () => {
   expect(result.next).toBe(records);
   expect(records.every(record => record.features.length === 0)).toBe(true);
 });
-it('clipping inside a codon computes the kept reading frame, never the full supplied protein', async () => {
-  const { sliceRecordsBySelection } = await import('@/src/domain/bio/intervals');
+it('clipping inside a codon computes the kept reading frame, never the full supplied protein', () => {
   const record = { id: 'r', name: 'r', sequence: 'ATGAAATAA', features: [{ type: 'CDS', name: 'c', start: 0, end: 9, strand: 1 as const, segments: [{ start: 0, end: 9 }], metadata: { translation: 'QQQQ', _translationSource: 'imported' } }] };
   const result = sliceRecordsBySelection([record], 1, 9);
   expect(result.records[0]).toMatchObject({ sequence: 'TGAAATAA', features: [{ segments: [{ start: 0, end: 8, partialStart: true }], metadata: { codon_start: '3', translation: 'K', _translationSource: 'computed' } }] });
   expect(record.features[0].metadata.translation).toBe('QQQQ');
 });
 
-it.each(['é', 'µ', '±', '\u0085', '\u2028', '\n'])('applies the GenBank Unicode policy for %j while GFF3/project retain it', async value => {
-  const { serializeProject, parseProject } = await import('../projectFile');
+it.each(['é', 'µ', '±', '\u0085', '\u2028', '\n'])('applies the GenBank Unicode policy for %j while GFF3/project retain it', value => {
   const records = parseGenBank(gb()).records;
   records[0].features[0].metadata!.note = value;
   if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) {
@@ -233,7 +230,7 @@ it.each(['é', 'µ', '±', '\u0085', '\u2028', '\n'])('applies the GenBank Unico
   }
   const gff = exportToGff3(records).text;
   expect(parseGFF3(gff).features.r[0].metadata?.note).toBe(value);
-  const text = serializeProject({ records, featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false });
+  const text = encodeProject(records);
   const loaded = parseProject(text);
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) throw new Error(loaded.message);
@@ -254,11 +251,10 @@ it('shifts circular moves modulo entry length and preserves nonmove splice inval
   expect(notices.join(' ')).toContain('removed before Save');
 });
 
-it.each(['metadata', 'unknownQualifiers'] as const)('refuses scalar transl_except in project %s without migration', async key => {
-  const { parseProject, serializeProject } = await import('../projectFile');
+it.each(['metadata', 'unknownQualifiers'] as const)('refuses scalar transl_except in project %s without migration', key => {
   const records = parseGenBank(gb()).records;
   records[0].features[0][key] = { ...records[0].features[0][key], transl_except: 'garbage' };
-  const text = serializeProject({ records, featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false });
+  const text = encodeProject(records);
   expect(parseProject(text)).toMatchObject({ ok: false, message: expect.stringMatching(/CDS c.*garbage.*canonical.*array/) });
 });
 
@@ -277,16 +273,12 @@ it('does not shift a splice reshape whose frame-skipped visit has a different di
   expect(notices.join(' ')).toMatch(/7\.\.9.*removed before Save/);
   expect(source.translationExceptions).toEqual(['(pos:7..9,aa:Sec)']);
 });
-it.each(['CDS', 'cds', 'SO:0000316'])('preserves the clipped INSDC frame for %s', async type => {
-  const { sliceRecordsBySelection } = await import('@/src/domain/bio/intervals');
+it.each(['CDS', 'cds', 'SO:0000316'])('preserves the clipped INSDC frame for %s', type => {
   const record = { id: 'r', name: 'r', sequence: 'ATGCCCTAA', features: [{ type, name: 'c', start: 0, end: 9, strand: 1 as const, segments: [{ start: 0, end: 9 }] }] };
   const selected = sliceRecordsBySelection([record], 1, 9).records[0];
   expect(selected).toMatchObject({ sequence: 'TGCCCTAA', features: [{ segments: [{ start: 0, end: 8, partialStart: true }], metadata: { codon_start: '3', translation: 'P', _translationSource: 'computed' } }] });
 });
-it.each(['(pos:5..7,aa:Sec)', '(pos:4..5,aa:Sec)', '(pos:complement(4..6),aa:Sec)'])('validates shape independently of table eligibility for %s', async raw => {
-  const { handleBioMessage } = await import('@/src/workers/handlers/bio');
-  const { applyAnnotations } = await import('../bioResponse');
-  const { parseProject, serializeProject } = await import('../projectFile');
+it.each(['(pos:5..7,aa:Sec)', '(pos:4..5,aa:Sec)', '(pos:complement(4..6),aa:Sec)'])('validates shape independently of table eligibility for %s', raw => {
   const feature = { type: 'CDS', name: 'c', start: 0, end: 9, strand: 1 as const, segments: [{ start: 0, end: 9 }], metadata: { transl_table: '999' }, translationExceptions: [raw] };
   const record = { id: 'r', name: 'r', sequence: 'ATGTGATAA', features: [feature] };
   expect(conceptualTranslation(feature, record)).toMatchObject({ status: 'unavailable', reason: 'invalid-code', exceptions: [{ status: 'malformed' }] });
@@ -309,7 +301,7 @@ ORIGIN
     expect(attached.next).toBe(records);
     expect(attached).toMatchObject({ totalAdded: 0, refusal: expect.stringContaining(raw) });
   }
-  expect(parseProject(serializeProject({ records: [record], featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false }))).toMatchObject({ ok: false, message: expect.stringContaining(raw) });
+  expect(parseProject(encodeProject([record]))).toMatchObject({ ok: false, message: expect.stringContaining(raw) });
 });
 it('removes inherited breaks with a before-save notice when the new coding visit list is empty', () => {
   const feature = { type: 'CDS', name: 'c', start: 0, end: 9, strand: 1 as const, segments: [{ start: 0, end: 9 }], translationExceptions: ['(pos:4..6,aa:Sec)'] };
@@ -321,10 +313,7 @@ it('removes inherited breaks with a before-save notice when the new coding visit
   expect(saved[0].features[0].metadata?.translation).toBeUndefined();
 });
 
-it('keeps invalid-table input eligible for import when its code-break shape is valid', async () => {
-  const { handleBioMessage } = await import('@/src/workers/handlers/bio');
-  const { applyAnnotations } = await import('../bioResponse');
-  const { parseProject, serializeProject } = await import('../projectFile');
+it('keeps invalid-table input eligible for import when its code-break shape is valid', () => {
   const input = gb().replace('/translation="MUOP"', '/transl_table=999\n                     /translation="MUOP"');
   const imported = handleBioMessage({ type: 'PARSE_GENBANK', filename: 'valid-shape.gb', content: input });
   expect(imported.type).toBe('PARSE_SUCCESS');
@@ -333,7 +322,7 @@ it('keeps invalid-table input eligible for import when its code-break shape is v
   expect(attached.refusal).toBeUndefined();
   expect(attached.totalAdded).toBe(1);
   expect(conceptualTranslation(attached.next[0].features[0], attached.next[0])).toMatchObject({ status: 'unavailable', reason: 'invalid-code', exceptions: [{ status: 'deferred' }] });
-  const project = parseProject(serializeProject({ records: attached.next, featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false }), () => {});
+  const project = parseProject(encodeProject(attached.next), () => {});
   expect(project.ok).toBe(true);
 });
 
