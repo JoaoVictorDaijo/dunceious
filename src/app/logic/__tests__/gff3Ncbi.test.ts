@@ -34,7 +34,7 @@ const read = (path: string) => readFileSync(path, 'utf8');
 function attach(record: SeqRecord, content: string) {
   const response = handleBioMessage({ type: 'PARSE_ANNOTATIONS', filename: 'reference.gff3', content });
   if (response.type !== 'ANNOTATIONS_SUCCESS') throw new Error(JSON.stringify(response));
-  const result = applyAnnotations([{ ...record, features: [] }], response.annotations, response.details, response.idMap, response.gffNotices);
+  const result = applyAnnotations([{ ...record, features: [] }], response.annotations, response.details, response.idMap, response.gffNotices, response.gffLandmarks);
   expect(result.refusal).toBeUndefined();
   return result;
 }
@@ -355,4 +355,24 @@ it.each([
   const { warnings } = attachCds('ATGCCCAAATAA',
     spans.map(([start, end]) => `${start}\t${end}\t.\t+\t0\tID=end-touching`), circular);
   expect(warnings).toEqual([]);
+});
+
+// NCBI's "Origin-spanning features" example carries only ##sequence-region, so the matched
+// circular record supplies the topology (#332). The oracle is GenBank's /translation.
+it.each([
+  { shape: 'a region row without Is_circular', edit: (row: string) => row.replace('Is_circular=true;', '') },
+  { shape: 'only ##sequence-region', edit: (row: string) => (/\tregion\t/.test(row) ? '' : row) },
+])('matches phiX174 GenBank translations for origin-crossing CDSs with $shape', ({ edit }) => {
+  const { gff, genBank, proteins } = references.phiX174;
+  const { records: [oracle] } = parseGenBank(read(genBank));
+  const content = read(fixtureDirectory + gff).split('\n').map(edit).join('\n');
+  expect(content).not.toContain('Is_circular');
+  const { next: [record], warnings } = attach({ ...oracle, id: 'NC_001422.1' }, content);
+  for (const id of proteins) {
+    const expected = oracle.features.find(feature => feature.metadata?.protein_id === id)?.metadata?.translation;
+    const actual = record.features.find(feature => feature.metadata?.ID === 'cds-' + id)!;
+    const translation = conceptualTranslation(actual, record);
+    expect.soft(translation.status === 'ok' ? translation.residues : translation.reason, id).toBe(expected);
+  }
+  expect(warnings.filter(warning => warning.includes('read as crossing the origin of the circular sequence'))).toHaveLength(1);
 });

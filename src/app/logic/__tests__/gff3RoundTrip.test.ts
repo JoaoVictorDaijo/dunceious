@@ -35,8 +35,8 @@ import { describeExport } from '../exportPlan';
 import { parseProject, serializeProject } from '../projectFile';
 
 function attachGff(record: SeqRecord, text: string): SeqRecord {
-  const { features, details } = parseGFF3(text);
-  const result = applyAnnotations([{ ...record, features: [] }], features, details);
+  const { features, details, notices, landmarks } = parseGFF3(text);
+  const result = applyAnnotations([{ ...record, features: [] }], features, details, undefined, notices, landmarks);
   expect(result.refusal).toBeUndefined();
   expect(result.totalAdded).toBe(1);
   return result.next[0];
@@ -565,12 +565,12 @@ ORIGIN
         1 ATGCCCTAATTT
 //
 `);
-  const { features, details } = parseGFF3([
+  const { features, details, landmarks } = parseGFF3([
     '##gff-version 3',
     '##sequence-region x 1 12',
     'x\tRefSeq\tregion\t1\t12\t.\t+\t.\tID=x;gbkey=Src;Is_circular=true',
   ].join('\n'));
-  const result = applyAnnotations([record], features, details);
+  const result = applyAnnotations([record], features, details, undefined, {}, landmarks);
   expect(result).toMatchObject({ totalAdded: 0, refusal: 'GFF3 landmark x declares Is_circular=true, but sequence x is linear.' });
   expect(result.next[0]).toBe(record);
   expect(result.next[0].features[1]).toMatchObject({ start: 0, end: 9, locationString: 'join(7..9,1..3)' });
@@ -584,12 +584,13 @@ it('refuses a plain circular landmark on a linear sequence and attaches it to a 
     'x\t.\tregion\t1\t12\t.\t+\t.\tID=x;Is_circular=true',
     'x\t.\tgene\t7\t15\t.\t+\t.\tID=wrap',
   ].join('\n'));
-  const result = applyAnnotations([record], features, details);
+  const { landmarks } = parseGFF3('##sequence-region x 1 12\nx\t.\tregion\t1\t12\t.\t+\t.\tID=x;Is_circular=true');
+  const result = applyAnnotations([record], features, details, undefined, {}, landmarks);
   expect(result).toMatchObject({ totalAdded: 0, refusal: 'GFF3 landmark x declares Is_circular=true, but sequence x is linear.' });
   expect(result.next[0]).toBe(record);
   expect(result.next[0].features).toEqual([]);
 
-  const circular = applyAnnotations([{ ...record, isCircular: true }], features, details);
+  const circular = applyAnnotations([{ ...record, isCircular: true }], features, details, undefined, {}, landmarks);
   expect(circular.refusal).toBeUndefined();
   expect(circular.totalAdded).toBe(2);
   expect(featureSequenceViews(circular.next[0], circular.next[0].features[1])).toMatchObject({

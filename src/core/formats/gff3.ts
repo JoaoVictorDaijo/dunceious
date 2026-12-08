@@ -38,6 +38,14 @@ import { NUCLEOTIDE_QUALIFIERS, PROTEIN_QUALIFIERS } from '../genbank/qualifierR
 
 export type { GffImportNotice } from './gff3ImportOrder';
 
+/** What a GFF3 file states about one landmark (column 1 seqid). */
+export interface GffLandmark {
+  /** From `##sequence-region` or a whole-length landmark row. */
+  length?: number;
+  /** End of the first row that starts at base 1 and carries `Is_circular=true`, of any type. */
+  circularLength?: number;
+}
+
 export interface GffSourceRegion {
   details: SequenceDetails;
   start: number;
@@ -84,6 +92,86 @@ function attributeValues(metadata: Record<string, string>, key: string): string[
 
 function phaseState(feature: BioFeature, segments: FeatureSegment[]): string {
   return JSON.stringify([feature.start, feature.end, feature.strand, segments, feature.metadata?.codon_start]);
+}
+
+/**
+ * GFF3 1.26 columns 4-5: a row crossing the origin of a circular landmark ends at its end plus
+ * the landmark length. Returns its origin-side intervals, which keep the row's `<`/`>` bounds and
+ * NCBI ranges, with each piece's strand-relative phase.
+ */
+function splitExtendedRow(row: Pick<BioFeature, 'type' | 'strand'>, original: FeatureSegment, phase: string | undefined, length: number) {
+  const segments = splitWrapAround(original.start, original.end - length, length);
+  const first = segments[0];
+  const last = segments[segments.length - 1];
+  if (original.partialStart) first.partialStart = true;
+  if (original.partialEnd) last.partialEnd = true;
+  if (original.gffStartRange) {
+    first.gffStartRange = projectGffRange(original.gffStartRange, first.start, 0, first)
+      ?? { boundary: first.start, limit: original.gffStartRange.limit, lostAtOriginSplit: true };
+  }
+  if (original.gffEndRange) {
+    last.gffEndRange = projectGffRange(original.gffEndRange, last.end + length, -length, last)
+      ?? { boundary: last.end, limit: original.gffEndRange.limit, lostAtOriginSplit: true };
+  }
+  const codonStart = /^[012]$/.test(phase ?? '') ? String(Number(phase) + 1) : '1';
+  const framed: BioFeature = { type: row.type, name: '', strand: row.strand, start: first.start, end: last.end, metadata: { codon_start: codonStart } };
+  return { segments, phases: partPhases(framed, segments) };
+}
+
+/** The first row in evaluation order supplies `codon_start` (FMT-11). */
+function finishCdsPhases(feature: BioFeature): void {
+  if (!isCds(feature)) return;
+  const phases: string[] = JSON.parse(feature.metadata!._gffPhases!);
+  const reverse = feature.strand === -1 && !feature.segments?.some(part => part.strand !== undefined);
+  const phase = phases[reverse ? phases.length - 1 : 0];
+  if (/^[012]$/.test(phase)) feature.metadata!.codon_start = String(Number(phase) + 1);
+  feature.metadata!._gffPhaseState = phaseState(feature, feature.segments!);
+}
+
+/**
+ * Reads each row that ends past a circular record's length as crossing the origin, as the declared
+ * path in `parseGFF3` does, for files that do not declare the landmark circular (#332). Returns
+ * undefined when no row extends; throws when an extended row cannot be one crossing.
+ */
+export function wrapExtendedRows(feature: BioFeature, length: number): BioFeature | undefined {
+  const parts = feature.segments ?? [];
+  if (!parts.some(part => part.end > length)) return undefined;
+  if (feature.writtenOrder || feature.remoteParts?.length) {
+    throw new Error(`${feature.name} ends past the sequence end, and its private order attributes cannot be read across an undeclared origin.`);
+  }
+  const metadata = feature.metadata ?? {};
+  let phases: string[] = [];
+  try {
+    phases = JSON.parse(metadata._gffPhases ?? '[]');
+  } catch {
+    // Missing phase data falls back to the reading frame, as in partPhases.
+  }
+  const segments: FeatureSegment[] = [];
+  const nextPhases: string[] = [];
+  parts.forEach((part, i) => {
+    if (part.end <= length) {
+      segments.push(part);
+      nextPhases.push(phases[i] ?? '.');
+      return;
+    }
+    if (part.start >= length || part.end - length > part.start) {
+      throw new Error(`${feature.name} has a row ${part.start + 1}..${part.end} that is not one crossing of the ${length}-base origin.`);
+    }
+    const split = splitExtendedRow({ type: feature.type, strand: part.strand ?? feature.strand }, part, phases[i], length);
+    const pieces = part.strand === undefined ? split.segments : split.segments.map(piece => ({ ...piece, strand: part.strand }));
+    if (part.strand === -1) {
+      pieces.reverse();
+      split.phases.reverse();
+    }
+    segments.push(...pieces);
+    nextPhases.push(...split.phases);
+  });
+  const wrapped: BioFeature = { ...feature, segments, metadata: { ...metadata, _gffPhases: JSON.stringify(nextPhases) } };
+  delete wrapped.betweenBases;
+  wrapped.operator ??= 'join';
+  Object.assign(wrapped, featureEnvelope(wrapped, { length, isCircular: true }));
+  finishCdsPhases(wrapped);
+  return wrapped;
 }
 
 function partPhases(feature: BioFeature, segments: FeatureSegment[]): string[] {
@@ -479,12 +567,14 @@ export function parseGFF3(content: string): {
   features: Record<string, BioFeature[]>;
   details: Record<string, GffSourceRegion>;
   notices?: Record<string, GffImportNotice[]>;
+  landmarks?: Record<string, GffLandmark>;
 } {
   const features: Record<string, BioFeature[]> = Object.create(null);
   const details: Record<string, GffSourceRegion> = Object.create(null);
   const notices: Record<string, GffImportNotice[]> = Object.create(null);
   const lengths = new Map<string, number>();
   const circular = new Set<string>();
+  const circularLengths: Record<string, number> = Object.create(null);
   const rows = readRows(content, lengths);
 
   const annotationRows: typeof rows = [];
@@ -492,8 +582,11 @@ export function parseGFF3(content: string): {
     const { seqid, feature } = row;
     const metadata = feature.metadata!;
     const isRegion = feature.type === 'region' || feature.type === 'SO:0000001';
-    const wholeRegion = isRegion && feature.start === 0 && (!lengths.has(seqid) || lengths.get(seqid) === feature.end);
-    if (wholeRegion && metadata.Is_circular === 'true') {
+    // GFF3 1.26 puts Is_circular on the landmark feature without restricting its type (#332).
+    const wholeLandmark = feature.start === 0 && (!lengths.has(seqid) || lengths.get(seqid) === feature.end);
+    const wholeRegion = isRegion && wholeLandmark;
+    if (metadata.Is_circular === 'true' && feature.start === 0) circularLengths[seqid] ??= feature.end;
+    if (wholeLandmark && metadata.Is_circular === 'true') {
       circular.add(seqid);
       lengths.set(seqid, feature.end);
     }
@@ -519,24 +612,9 @@ export function parseGFF3(content: string): {
     const extended = circular.has(seqid) && feature.end > lengths.get(seqid)!;
     if (extended) {
       const length = lengths.get(seqid)!;
-      const end = feature.end - length;
-      const [original] = feature.segments!;
-      feature.segments = splitWrapAround(feature.start, end, length);
-      feature.end = end;
-      const first = feature.segments[0];
-      const last = feature.segments[feature.segments.length - 1];
-      if (original.partialStart) first.partialStart = true;
-      if (original.partialEnd) last.partialEnd = true;
-      if (original.gffStartRange) {
-        first.gffStartRange = projectGffRange(original.gffStartRange, first.start, 0, first)
-          ?? { boundary: first.start, limit: original.gffStartRange.limit, lostAtOriginSplit: true };
-      }
-      if (original.gffEndRange) {
-        last.gffEndRange = projectGffRange(original.gffEndRange, last.end + length, -length, last)
-          ?? { boundary: last.end, limit: original.gffEndRange.limit, lostAtOriginSplit: true };
-      }
-      const framed = { ...feature, metadata: { ...metadata, codon_start: /^[012]$/.test(metadata.phase) ? String(Number(metadata.phase) + 1) : '1' } };
-      const phases = partPhases(framed, feature.segments);
+      const { segments, phases } = splitExtendedRow(feature, feature.segments![0], metadata.phase, length);
+      feature.segments = segments;
+      feature.end -= length;
       if (perInterval && feature.strand === -1) {
         feature.segments.reverse();
         phases.reverse();
@@ -602,13 +680,16 @@ export function parseGFF3(content: string): {
           message: `${feature.name} has rows at both ends of the circular landmark, read as separate intervals. Older Dunceious exports used two rows for some origin crossings. If these rows describe one crossing interval, this feature's sequence and translation may be incorrect. GFF3 represents a crossing as one row whose end exceeds the landmark length.`,
         });
       }
-      if (!isCds(feature)) continue;
-      const phases: string[] = JSON.parse(feature.metadata!._gffPhases!);
-      const reverse = feature.strand === -1 && !feature.segments?.some(part => part.strand !== undefined);
-      const phase = phases[reverse ? phases.length - 1 : 0];
-      if (/^[012]$/.test(phase)) feature.metadata!.codon_start = String(Number(phase) + 1);
-      feature.metadata!._gffPhaseState = phaseState(feature, feature.segments!);
+      finishCdsPhases(feature);
     }
   }
-  return { features, details, ...(Object.keys(notices).length > 0 && { notices }) };
+  const landmarks: Record<string, GffLandmark> = Object.create(null);
+  for (const seqid of new Set([...lengths.keys(), ...Object.keys(circularLengths)])) {
+    landmarks[seqid] = { ...(lengths.has(seqid) && { length: lengths.get(seqid) }), ...(seqid in circularLengths && { circularLength: circularLengths[seqid] }) };
+  }
+  return {
+    features, details,
+    ...(Object.keys(notices).length > 0 && { notices }),
+    ...(Object.keys(landmarks).length > 0 && { landmarks }),
+  };
 }

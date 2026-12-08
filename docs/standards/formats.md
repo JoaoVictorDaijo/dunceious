@@ -283,8 +283,18 @@ the surveyed applications.
 **Dunceious.** Partial: attachment requires exactly one match, preferring the batch ID map
 before ID, name/accession and sanitized aliases (`src/app/logic/bioResponse.ts:194`). No assembly
 or residue verification is performed: [#250](https://github.com/JoaoVictorDaijo/dunceious/issues/250).
-Attachment to a linear record refuses a matching landmark with `Is_circular=true` or a wrapped
-feature. The entire attachment is refused before any annotations or source details are applied.
+A row of any type that starts at base 1 and carries `Is_circular=true` declares its landmark
+circular; GFF3 1.26 does not restrict the attribute to `region` rows, and Ensembl writes it on
+`chromosome` rows. Attachment refuses a circular declaration whose length differs from the matched
+record, and refuses a circular declaration or a wrapped feature on a linear record. When the file
+declares no circular landmark and the matched record is circular, attachment reads a row that ends
+past the record length as an origin crossing (LOC-6) and logs a notice naming the features. It
+refuses such a row when `##sequence-region` gives another length, or when the row covers more than
+one turn of the origin. The entire attachment is refused before any annotations or source details
+are applied.
+**Owner decision 2026-12-08** ([#332](https://github.com/JoaoVictorDaijo/dunceious/issues/332)):
+split undeclared extended rows on a circular record, accept `Is_circular=true` on any landmark row
+type, and refuse a circular declaration whose length differs from the record.
 GFF3 export resolves `Parent` and `Derives_from` within the attachment's ID namespace on the
 record. An omitted or unresolved target is counted in the export report. For features without
 import provenance, an ID shared by multiple features remains ambiguous even if only one is exported.
@@ -357,6 +367,11 @@ unspecified. Dunceious groups by landmark and ID and uses this precedence.
    [NCBI GFF3 origin-spanning features](https://www.ncbi.nlm.nih.gov/datasets/docs/v2/reference-docs/file-formats/annotation-files/about-ncbi-gff3/#origin-spanning-features).
 4. Non-monotonic and mixed-strand groups use file order and retain each row's strand. A notice
    names the feature and states that file order was used.
+
+**Owner decision 2026-12-08** ([#332](https://github.com/JoaoVictorDaijo/dunceious/issues/332)):
+the precedence above (private attributes, then `part` ranks, then coordinate order, then file order
+with a notice), taken during [#331](https://github.com/JoaoVictorDaijo/dunceious/pull/331), is
+confirmed.
 
 The phase stays with its row, including across a programmed frameshift overlap.
 The first row in evaluation order supplies `codon_start` from its strand-relative 5′ phase
