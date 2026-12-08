@@ -68,9 +68,11 @@ it('resumes a SmallPass and preserves the same first 128 alignments', async () =
   expect(off.diagnostics.resumes).toBe(0);
 });
 it('preserves the first four alignments when the budget widens checkpoints to 512 columns', async () => {
-  const query = sequence(1024, 17);
-  const background = sequence(45056, 73);
-  const record = background.slice(0, 2048) + query + background.slice(2048 + query.length);
+  // Negative-scoring N tails keep the checkpoint allocation large while limiting traceback work.
+  const motif = sequence(96, 17);
+  const query = motif.padEnd(2049, 'N');
+  const background = sequence(3000, 73).padEnd(22528, 'N');
+  const record = background.slice(0, 2048) + motif + background.slice(2048 + motif.length);
   const on = await enumerate(query, record, true, 4);
   const off = await enumerate(query, record, false, 4);
   expect(on.alignments).toHaveLength(4);
