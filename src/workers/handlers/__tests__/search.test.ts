@@ -38,6 +38,15 @@ describe('runSearch — guards & echo', () => {
       options: { minIdentity: 80, strand: 'both', maxResults: 100 } });
     expect(res).toEqual({ requestId: 7, results: [] });
   });
+
+  it('returns the algorithm error as a string with the original request ID', () => {
+    const res = runSearch({
+      requestId: 7, searchQuery: 'A', mode: 'exact',
+      records: [{ id: 'r', get sequence(): string { throw new Error('Sequence read failed'); } }],
+      options: { minIdentity: 80, strand: 'fwd', maxResults: 100 },
+    });
+    expect(res).toEqual({ requestId: 7, error: 'Error: Sequence read failed' });
+  });
 });
 
 describe('runSearch — exact mode', () => {
@@ -74,6 +83,8 @@ describe('runSearch — exact mode', () => {
       searchQuery: 'ACG', records: [{ id: 'r1', sequence: 'TTACGTT' }],
       mode: 'exact', moleculeType: 'protein',
     });
+    // The only literal ACG follows TT and spans three residues.
+    expect(results).toMatchObject([{ start: 2, end: 5 }]);
     expect(results.every(r => r.strand === 1)).toBe(true);
   });
 

@@ -54,6 +54,12 @@ it('exact search finds forward-strand hits', () => {
 
 it('exact search finds reverse-strand hits', () => {
   const resp = search('AATT', 'rev');
+  // AATT is its own reverse complement. There are two copies in r1 and one in r2.
+  expect(resp).toMatchObject({ results: [
+    { recordId: 'r1', start: 0, end: 4 },
+    { recordId: 'r2', start: 4, end: 8 },
+    { recordId: 'r1', start: 8, end: 12 },
+  ] });
   if ('results' in resp) {
     resp.results.forEach(r => expect(r.strand).toBe(-1));
   }
@@ -105,6 +111,8 @@ it('fuzzy search supports reverse strand output', () => {
 
 it('results carry recordId and segments fields', () => {
   const resp = search('CCGG', 'fwd', { records: [{ id: 'r1', sequence: 'AATTCCGGTT' }], maxResults: 10 });
+  // The sole CCGG follows four bases and spans four bases.
+  expect(resp).toMatchObject({ results: [{ start: 4, end: 8 }] });
   if ('results' in resp && resp.results.length > 0) {
     const hit = resp.results[0]!;
     expect(hit.recordId).toBe('r1');
