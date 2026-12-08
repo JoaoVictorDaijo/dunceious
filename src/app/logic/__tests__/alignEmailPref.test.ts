@@ -23,10 +23,17 @@ import { readAlignEmail, writeAlignEmail, readVerifiedAlignEmail } from '../alig
 
 afterEach(() => vi.unstubAllGlobals());
 describe('alignment email preference', () => {
-  it('is safe without a browser', () => {
+  it.each([
+    ['without a browser', () => {}],
+    ['with inaccessible browser storage', () => {
+      vi.stubGlobal('window', { get localStorage() { throw new Error('blocked'); } });
+    }],
+  ] as const)('can read and write %s', (_case, arrange) => {
+    arrange();
     expect(readAlignEmail()).toBe('');
     expect(() => writeAlignEmail('a@b.org')).not.toThrow();
   });
+
   it('persists only the email under the dedicated key', () => {
     const values = new Map<string, string>();
     vi.stubGlobal('window', { localStorage: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) } });
@@ -36,9 +43,5 @@ describe('alignment email preference', () => {
     expect(readAlignEmail()).toBe('a@b.org');
     expect([...values]).toEqual([['dunceious.alignEmail', JSON.stringify({ email: 'a@b.org', verified: true })]]);
   });
-  it('tolerates inaccessible browser storage', () => {
-    vi.stubGlobal('window', { get localStorage() { throw new Error('blocked'); } });
-    expect(readAlignEmail()).toBe('');
-    expect(() => writeAlignEmail('a@b.org')).not.toThrow();
-  });
+
 });
