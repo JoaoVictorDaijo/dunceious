@@ -22,54 +22,27 @@ import { describe, it, expect } from 'vitest';
 import { degenerateToRegex } from '../query';
 import { reverseComplement } from '@/src/domain/bio';
 
-// ---------------------------------------------------------------------------
-// degenerateToRegex (exact / IUPAC mode)
-// ---------------------------------------------------------------------------
-
-describe('degenerateToRegex', () => {
-  it('matches an exact DNA query', () => {
-    const re = degenerateToRegex('ACGT');
-    expect(re.test('ACGT')).toBe(true);
-    expect(re.test('TTTT')).toBe(false);
-  });
-
-  it('expands IUPAC N to match any base', () => {
-    // degenerateToRegex uses 'gi' flag; re-create the regex for each test
-    // to avoid lastIndex accumulation from the global flag.
-    expect(degenerateToRegex('N').test('A')).toBe(true);
-    expect(degenerateToRegex('N').test('C')).toBe(true);
-    expect(degenerateToRegex('N').test('G')).toBe(true);
-    expect(degenerateToRegex('N').test('T')).toBe(true);
-  });
-
-  it('expands IUPAC R to match A or G', () => {
-    expect(degenerateToRegex('R').test('A')).toBe(true);
-    expect(degenerateToRegex('R').test('G')).toBe(true);
-    expect(degenerateToRegex('R').test('C')).toBe(false);
-  });
-
-  it('matches consecutive IUPAC symbols without separators', () => {
-    expect(degenerateToRegex('RY').test('AC')).toBe(true);
-    expect(degenerateToRegex('RY').test('GT')).toBe(true);
-    expect(degenerateToRegex('RY').test('AG')).toBe(false);
-  });
-
-  it('returns a non-matching regex for an empty query', () => {
-    const re = degenerateToRegex('');
-    expect(re.test('ACGT')).toBe(false);
-  });
+it('matches an exact DNA query', () => {
+  const regex = degenerateToRegex('ACGT');
+  expect(regex.test('ACGT')).toBe(true);
+  expect(regex.test('TTTT')).toBe(false);
 });
 
-// ---------------------------------------------------------------------------
-// Exact search – via degenerateToRegex  (simulating worker exact mode)
-// ---------------------------------------------------------------------------
+it.each([
+  { behavior: 'IUPAC N', query: 'N', matches: ['A', 'C', 'G', 'T'], misses: [] },
+  { behavior: 'IUPAC R', query: 'R', matches: ['A'], misses: ['C'] },
+  { behavior: 'adjacent ambiguity codes', query: 'RY', matches: ['AC', 'GT'], misses: ['AG'] },
+  { behavior: 'empty query', query: '', matches: [], misses: ['ACGT'] },
+])('compiles $behavior', ({ query, matches, misses }) => {
+  for (const target of matches) expect(degenerateToRegex(query).test(target)).toBe(true);
+  for (const target of misses) expect(degenerateToRegex(query).test(target)).toBe(false);
+});
 
 describe('exact sequence search (degenerateToRegex)', () => {
   const TARGET = 'AAATTTCCCGGG';
 
   it('finds an exact substring match', () => {
     const re = degenerateToRegex('TTT');
-    re.lastIndex = 0;
     const m = re.exec(TARGET);
     expect(m).not.toBeNull();
     expect(m!.index).toBe(3);
@@ -77,7 +50,6 @@ describe('exact sequence search (degenerateToRegex)', () => {
 
   it('finds no match when query is absent', () => {
     const re = degenerateToRegex('AAAA');
-    re.lastIndex = 0;
     expect(re.exec(TARGET)).toBeNull();
   });
 
@@ -86,7 +58,6 @@ describe('exact sequence search (degenerateToRegex)', () => {
     const re = degenerateToRegex('ATG');
     const matches: number[] = [];
     let m;
-    re.lastIndex = 0;
     while ((m = re.exec(seq)) !== null) {
       matches.push(m.index);
       re.lastIndex = m.index + 1;
@@ -98,14 +69,12 @@ describe('exact sequence search (degenerateToRegex)', () => {
     // 'CCC' in forward → 'GGG' is its RC; search for GGG on RC of TARGET
     const rc = reverseComplement(TARGET);
     const re = degenerateToRegex('GGG');
-    re.lastIndex = 0;
     const m = re.exec(rc);
     expect(m).not.toBeNull();
   });
 
   it('matches through alignment gaps', () => {
     const re = degenerateToRegex('ACGT');
-    re.lastIndex = 0;
     const m = re.exec('AAA A-C--G---T TTT'.replace(/\s/g, ''));
     expect(m).not.toBeNull();
   });

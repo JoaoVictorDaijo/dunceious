@@ -72,39 +72,40 @@ describe('runExactSearch — reverse strand remap', () => {
 });
 
 describe('runExactSearch — gapped alignedSequence & empty guard', () => {
-  it('matches across a gap because degenerateToRegex emits A-*C-*G, splitting segments', () => {
-    // degenerateToRegex('ACG','nucleotide').source === 'A-*C-*G' — it deliberately
-    // allows gap runs between residues, so 'A-CG' inside 'A-CGTT' matches. The raw
-    // matched substring is 'A-CG'; getNonGapSegments splits it at the gap.
-    const out = runExactSearch('ACG', [{ id: 'r1', sequence: 'AAA', alignedSequence: 'A-CGTT' }], false, 'fwd');
-    expect(out).toEqual([
-      { cigar: '3=', start: 0, end: 4, sequence: 'A-CG', recordId: 'r1', strand: 1, segments: [{ start: 0, end: 1 }, { start: 2, end: 4 }] },
-    ]);
-  });
-
-  it('keeps literal-gap overlaps and forward segments', () => {
-    expect(runExactSearch('A--A', [{ id: 'r1', sequence: 'A---A--A' }], false, 'fwd')).toEqual([
-      { cigar: '2=', start: 0, end: 5, sequence: 'A---A', recordId: 'r1', strand: 1,
-        segments: [{ start: 0, end: 1 }, { start: 4, end: 5 }] },
-      { cigar: '2=', start: 4, end: 8, sequence: 'A--A', recordId: 'r1', strand: 1,
-        segments: [{ start: 4, end: 5 }, { start: 7, end: 8 }] },
-    ]);
-  });
-
-  it('remaps literal-gap overlapping spans and segments on the reverse strand', () => {
-    expect(runExactSearch('A--A', [{ id: 'r1', sequence: 'T---T--T' }], false, 'rev')).toEqual([
-      { cigar: '2=', start: 4, end: 8, sequence: 'A--A', recordId: 'r1', strand: -1,
-        segments: [{ start: 4, end: 5 }, { start: 7, end: 8 }] },
-      { cigar: '2=', start: 0, end: 5, sequence: 'A---A', recordId: 'r1', strand: -1,
-        segments: [{ start: 0, end: 1 }, { start: 4, end: 5 }] },
-    ]);
+  it.each([
+    {
+      query: 'ACG', record: { id: 'r1', sequence: 'AAA', alignedSequence: 'A-CGTT' }, strand: 'fwd',
+      expected: [
+        { cigar: '3=', start: 0, end: 4, sequence: 'A-CG', recordId: 'r1', strand: 1,
+          segments: [{ start: 0, end: 1 }, { start: 2, end: 4 }] },
+      ],
+    },
+    {
+      query: 'A--A', record: { id: 'r1', sequence: 'A---A--A' }, strand: 'fwd',
+      expected: [
+        { cigar: '2=', start: 0, end: 5, sequence: 'A---A', recordId: 'r1', strand: 1,
+          segments: [{ start: 0, end: 1 }, { start: 4, end: 5 }] },
+        { cigar: '2=', start: 4, end: 8, sequence: 'A--A', recordId: 'r1', strand: 1,
+          segments: [{ start: 4, end: 5 }, { start: 7, end: 8 }] },
+      ],
+    },
+    {
+      query: 'A--A', record: { id: 'r1', sequence: 'T---T--T' }, strand: 'rev',
+      expected: [
+        { cigar: '2=', start: 4, end: 8, sequence: 'A--A', recordId: 'r1', strand: -1,
+          segments: [{ start: 4, end: 5 }, { start: 7, end: 8 }] },
+        { cigar: '2=', start: 0, end: 5, sequence: 'A---A', recordId: 'r1', strand: -1,
+          segments: [{ start: 0, end: 1 }, { start: 4, end: 5 }] },
+      ],
+    },
+  ] as const)('keeps exact gap spans and segments for $query on $strand', ({ query, record, strand, expected }) => {
+    expect(runExactSearch(query, [record], false, strand)).toEqual(expected);
   });
 
   it('skips a record whose derived seq is empty', () => {
     expect(runExactSearch('A', [{ id: 'r1', sequence: '' }], false, 'fwd')).toEqual([]);
   });
 });
-
 
 describe('runExactSearch — bounded ordered results', () => {
   const records: SearchableRecord[] = [
