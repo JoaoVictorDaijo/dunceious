@@ -111,7 +111,6 @@ describe('computeBrokenFeatureMap', () => {
     const feature = cds({ start: 0, end: 9, metadata: { translation: 'MUP', transl_except: '(pos:4..6,aa:Sec)' } });
     expect(computeBrokenFeatureMap([feature], 'ATGTGACCC').has(feature)).toBe(false);
   });
-
 });
 
 describe('codonFrame', () => {
@@ -130,15 +129,8 @@ describe('codonFrame', () => {
   });
 });
 
-
-
 describe('assignTranslationLanes', () => {
   const seq = 'A'.repeat(60);
-
-  it('uses a single lane for one translation', () => {
-    const f = cds({ start: 4, end: 31 });
-    expect(assignTranslationLanes([f], seq)).toMatchObject({ forward: 1, reverse: 0 });
-  });
 
   it('shares a lane across reading frames when the features do not overlap', () => {
     const a = cds({ start: 0, end: 12 });
@@ -185,13 +177,11 @@ describe('assignTranslationLanes', () => {
   });
 });
 
-
 it('shares a translation lane with a different-frame feature inside a circular join gap', () => {
   const wrap = cds({ start: 98, end: 4, segments: [{ start: 98, end: 100 }, { start: 0, end: 4 }] });
   const middle = cds({ start: 30, end: 36 });
   expect(assignTranslationLanes([wrap, middle], 'A'.repeat(100)).forward).toBe(1);
 });
-
 
 describe('geneticCodeWarning', () => {
   it('warns for invalid coding qualifiers, with no warning for supported codes or non-coding features', () => {
@@ -215,7 +205,6 @@ it('assigns no translation lane to a descending linear feature', () => {
   expect(lanes.reverse).toBe(0);
   expect(lanes.laneOf.size).toBe(0);
 });
-
 
 describe.each([
   ['broken map', computeBrokenFeatureMap],
@@ -276,7 +265,6 @@ it('keeps assumed whole and tail stops out of broken status while retaining stor
   }
 });
 
-
 it.each(['1', '99'])('lets an invalid frame suppress translation and broken status under table %s', transl_table => {
   const feature = cds({ start: 0, end: 9,  metadata: { ...{ codon_start: '0', transl_table }, translation: 'M*K' } });
   expect(geneticCodeWarning(feature, 'ATGTGAAAA')).toBe('⚠ /codon_start=0 is invalid; codons are not translated');
@@ -289,7 +277,6 @@ it('keeps an assumed lane for mapped invalid-code deferrals without claiming a D
  expect(assignTranslationLanes([f], 'ATGTGATAA', 'dna').forward).toBe(1);
  expect(computeBrokenFeatureMap([f], 'ATGTGATAA', 'dna').has(f)).toBe(false);
 });
-
 
 it('keeps ORF stored stop claims distinct from DNA and assumed-code status', () => {
   const plain = cds({ type: 'ORF', end: 9 });

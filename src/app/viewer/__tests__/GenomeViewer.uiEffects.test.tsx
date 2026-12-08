@@ -20,18 +20,16 @@
 
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, installCanvasRecorder, render, stubResizeObserver } from '@/src/app/testing/renderHarness';
+import { act, fireEvent, render } from '@/src/app/testing/renderHarness';
 import { DEFAULT_UI_EFFECTS, UiEffectsContext, type UiEffects } from '@/src/app/components/uiEffects';
-import GenomeViewer from '../GenomeViewer';
 import type { SeqRecord, SelectionArea } from '@/src/domain/bio/types';
+
+import { installViewerDom, viewerElement } from './viewerHarness';
 
 const writeText = vi.fn().mockResolvedValue(undefined);
 
 beforeEach(() => {
-  installCanvasRecorder();
-  stubResizeObserver();
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+  installViewerDom();
   writeText.mockClear();
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
 });
@@ -43,17 +41,15 @@ const records: SeqRecord[] = [
 // A standing selection is what enables the menu's Copy Sequence on a record row.
 const selection: SelectionArea = { start: 2, end: 6, recordIds: ['wuhan'] };
 
-function setup(effects: Partial<UiEffects>, onRemoveRecord = vi.fn()) {
+function setup(effects: Partial<UiEffects>) {
+  const onRemoveRecord = vi.fn();
   const view = render(<UiEffectsContext.Provider value={{ ...DEFAULT_UI_EFFECTS, ...effects }}>
-    <GenomeViewer onClearSelection={() => {}} comparisonMenu={null} records={records} consensus="ACGTACGT"
-      showAnnotations={false} showTranslation={false} showTracks={false} showConservation={false}
-      dragMode="pan" activeSelection={selection} onSelectionChange={() => {}} onExportFasta={() => {}}
-      onAddAnnotation={() => {}} searchResults={[]} currentSearchIdx={-1} onRemoveRecord={onRemoveRecord} />
+    {viewerElement({ records, activeSelection: selection, onRemoveRecord })}
   </UiEffectsContext.Provider>);
-  // The showroom keeps this menu shut with a capture-phase guard; opening it here is the point,
-  // so the guarantee is tested at the component rather than at the guard.
-  fireEvent.contextMenu(view.container.querySelector<HTMLElement>('[data-viewer-record="wuhan"]')!);
-  return { view, onRemoveRecord };
+  const row = view.container.querySelector<HTMLElement>('[data-viewer-record="wuhan"]')!;
+  const openMenu = () => fireEvent.contextMenu(row);
+  openMenu();
+  return { view, onRemoveRecord, openMenu };
 }
 
 describe('the viewer record menu through UiEffectsContext', () => {
@@ -61,15 +57,14 @@ describe('the viewer record menu through UiEffectsContext', () => {
     const confirm = vi.fn(() => false);
     const copyText = vi.fn().mockResolvedValue(false);
     const nativeConfirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const { view, onRemoveRecord } = setup({ confirm, copyText });
+    const { view, onRemoveRecord, openMenu } = setup({ confirm, copyText });
 
     fireEvent.click(view.getByRole('button', { name: /Remove Sequence/ }));
     expect(confirm).toHaveBeenCalledExactlyOnceWith('Remove sequence "wuhan" from project?');
     expect(nativeConfirm).not.toHaveBeenCalled();
     expect(onRemoveRecord).not.toHaveBeenCalled();
 
-    // Remove closes the menu whatever the answer was, so Copy needs it open again.
-    fireEvent.contextMenu(view.container.querySelector<HTMLElement>('[data-viewer-record="wuhan"]')!);
+    openMenu();
     await act(async () => { fireEvent.click(view.getByRole('button', { name: /Copy Sequence/ })); });
     expect(copyText).toHaveBeenCalledExactlyOnceWith('GTAC');
     expect(writeText).not.toHaveBeenCalled();
@@ -77,12 +72,12 @@ describe('the viewer record menu through UiEffectsContext', () => {
 
   it('the workbench default still confirms and writes the clipboard itself', async () => {
     const nativeConfirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const { view, onRemoveRecord } = setup({});
+    const { view, onRemoveRecord, openMenu } = setup({});
 
     await act(async () => { fireEvent.click(view.getByRole('button', { name: /Copy Sequence/ })); });
     expect(writeText).toHaveBeenCalledExactlyOnceWith('GTAC');
 
-    fireEvent.contextMenu(view.container.querySelector<HTMLElement>('[data-viewer-record="wuhan"]')!);
+    openMenu();
     fireEvent.click(view.getByRole('button', { name: /Remove Sequence/ }));
     expect(nativeConfirm).toHaveBeenCalledExactlyOnceWith('Remove sequence "wuhan" from project?');
     expect(onRemoveRecord).toHaveBeenCalledExactlyOnceWith('wuhan');

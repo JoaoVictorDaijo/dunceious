@@ -20,16 +20,11 @@
 
 // @vitest-environment jsdom
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { render, fireEvent, installCanvasRecorder, stubResizeObserver } from '@/src/app/testing/renderHarness';
-import GenomeViewer from '../GenomeViewer';
+import { render, fireEvent } from '@/src/app/testing/renderHarness';
 import type { SeqRecord } from '@/src/domain/bio/types';
+import { installViewerDom, viewerElement } from './viewerHarness';
 
-beforeEach(() => {
-  installCanvasRecorder();
-  stubResizeObserver();
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
-});
+beforeEach(installViewerDom);
 afterEach(() => { vi.restoreAllMocks(); });
 
 const records: SeqRecord[] = [
@@ -39,11 +34,7 @@ const records: SeqRecord[] = [
 ];
 
 function setup(onSetComparisonReference?: (id: string) => void) {
-  return render(<GenomeViewer onClearSelection={() => {}} comparisonMenu={null} records={records} consensus="ACGT"
-    showAnnotations={false} showTranslation={false} showTracks={false} showConservation={false}
-    dragMode="pan" activeSelection={null} onSelectionChange={() => {}} onExportFasta={() => {}}
-    onAddAnnotation={() => {}} searchResults={[]} currentSearchIdx={-1}
-    onSetComparisonReference={onSetComparisonReference} />);
+  return render(viewerElement({ records, consensus: 'ACGT', onSetComparisonReference }));
 }
 
 const openMenu = (container: HTMLElement, id: string) =>
@@ -58,15 +49,12 @@ it('offers Use as Reference on an aligned record and reports that record', () =>
   expect(view.queryByRole('button', { name: /Use as Reference/ })).toBeNull();
 });
 
-it('does not offer Use as Reference on an unaligned record', () => {
-  const view = setup(vi.fn());
-  openMenu(view.container, 'raw');
+it.each([
+  ['raw', true],
+  ['alpha', false],
+] as const)('withholds Use as Reference on %s with comparison enabled=%s', (id, canCompare) => {
+  const view = setup(canCompare ? vi.fn() : undefined);
+  openMenu(view.container, id);
   expect(view.getByRole('button', { name: /View Details/ })).toBeTruthy();
-  expect(view.queryByRole('button', { name: /Use as Reference/ })).toBeNull();
-});
-
-it('does not offer Use as Reference while no comparison is possible', () => {
-  const view = setup(undefined);
-  openMenu(view.container, 'alpha');
   expect(view.queryByRole('button', { name: /Use as Reference/ })).toBeNull();
 });

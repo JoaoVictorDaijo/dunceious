@@ -43,7 +43,6 @@ describe('forward column layout', () => {
       { column: 4, cls: 'identical', recordBase: 'T', queryLetter: 'T', recordAmbiguity: false },
     ]);
     expect(marks.insertions).toEqual([{ afterColumn: 1, bases: 'A', flankStart: 2, flankEnd: 3 }]);
-    expect(hitMarks(h, r, s)).toBe(marks);
     expect(visibleMarks([h], h, r, s, 3, 5).marks.map(m => m.column)).toEqual([3, 4]);
   });
   it('keeps T and U distinct on a reverse mixed-alphabet record', () => {

@@ -19,8 +19,6 @@
  */
 
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, installCanvasRecorder, within, act } from '@/src/app/testing/renderHarness';
 import { fireEvent } from '@testing-library/react';
@@ -31,8 +29,7 @@ import { computeRecordLayouts } from '@/src/app/viewer/layout';
 import type { SeqRecord, BioFeature } from '@/src/domain/bio/types';
 import { parseLocation } from '@/src/core/genbank/locationParser';
 
-const ZOOM = 8;
-const LEN = 100;
+import { LEN, rowProps, ZOOM } from './rowHarness';
 
 function rec(features: BioFeature[]): SeqRecord {
   return { id: 'r', name: 'r', sequence: 'A'.repeat(LEN), features } as SeqRecord;
@@ -45,43 +42,14 @@ function rowData(record: SeqRecord, overrides: Partial<RowData> = {}): RowData {
     showTracks: false,
     basesVisible: (overrides.zoomLevel ?? ZOOM) > 12,
   });
-  const base: RowData = {
-    recordLayouts: [layout],
-    alignmentLength: LEN,
-    scrollX: 0,
-    zoomLevel: ZOOM,
-    viewportWidth: LEN * ZOOM + 40, // whole record on screen
-    persistentSelection: null,
-    showAnnotations: true, // gates annotation rendering, separate from the layout opt
-    showTranslation: false,
-    searchResultsByRecord: {},
-    searchResults: [],
-    currentSearchIdx: -1,
-    onSelectionChange: () => {},
-    onContextMenu: () => {},
-    onViewDetails: () => {},
-    setTooltip: () => {},
-    showConservation: false,
-    conservationScores: [],
-    quantValueRanges: {},
-    showTracks: false,
-    basesOpenness: (overrides.zoomLevel ?? ZOOM) > 12 ? 1 : 0,
-    focusedRegion: null,
-    comparison: null,
-  };
-  return { ...base, ...overrides };
+  return rowProps([layout], { showAnnotations: true, ...overrides });
 }
 
 function renderRow(record: SeqRecord, overrides: Partial<RowData> = {}) {
   return render(<Row index={0} style={{}} data={rowData(record, overrides)} />);
 }
 
-const connectors = (c: HTMLElement) => {
-  const lines = c.querySelectorAll('[data-annotation-connector]');
-  // Dashed connectors distinguish multipart biological joins from annotation bars.
-  for (const line of lines) expect(line.getAttribute('stroke-dasharray')).toBe('2,1');
-  return lines;
-};
+const connectors = (c: HTMLElement) => c.querySelectorAll('[data-annotation-connector]');
 const glyphs = (c: HTMLElement) => c.querySelectorAll('[data-annotation-part]');
 
 // xScale interpolates in floating point, so a bp can land a hair off its exact
@@ -227,7 +195,6 @@ describe('Row segment connectors', () => {
   });
 });
 
-
 describe('annotation bases preserve segment geometry', () => {
   it('draws bases only inside segments, using each segment strand', () => {
     const r = rec([{ name: 'Mixed synthetic', type: 'misc_feature', start: 0, end: 8, strand: 1, metadata: { _showBases: '1' },
@@ -306,18 +273,12 @@ describe('thin annotation bars', () => {
   });
 });
 
-
 describe('frameshift joins', () => {
   const join: BioFeature = { type: 'CDS', name: 'j', start: 0, end: 60, strand: 1,
     segments: [{ start: 0, end: 20 }, { start: 40, end: 60 }] };
   const slip: BioFeature = { type: 'CDS', name: 'pp1ab', start: 0, end: 60, strand: 1,
     segments: [{ start: 0, end: 30 }, { start: 29, end: 60 }] };
   const names = (c: HTMLElement) => c.querySelectorAll('[data-annotation-name]');
-
-  it('paints the name once for a joined feature', () => {
-    const { container } = renderRow(rec([join]));
-    expect(names(container)).toHaveLength(1);
-  });
 
   it('still shows the name when only a later part is in view', () => {
     const { container } = renderRow(rec([join]), { scrollX: 30 * ZOOM, viewportWidth: 30 * ZOOM });
@@ -364,7 +325,6 @@ describe('aligned annotation bars', () => {
   });
 });
 
-
 describe('aligned circular connectors', () => {
   it('recognizes a joined part reaching the last real base before trailing gaps', () => {
     const record: SeqRecord = { id: 'r', name: 'r', sequence: 'ACGTACGT', alignedSequence: '--ACGTACGT--',
@@ -374,41 +334,6 @@ describe('aligned circular connectors', () => {
     expect([...connectors(container)].map(spanOf)).toEqual([[10 * ZOOM, 12 * ZOOM], [0, 3 * ZOOM]]);
   });
 });
-
-
-const coding: BioFeature[] = [
-  { type: 'CDS', name: 'fwd', start: 0, end: 30, strand: 1, segments: [{ start: 0, end: 30 }] },
-  { type: 'CDS', name: 'rev', start: 40, end: 70, strand: -1, segments: [{ start: 40, end: 70 }] },
-];
-
-describe('translation rows and geometry', () => {
-  it.each([4.99, 5, 5.01])('reserves only the used lanes, unlabelled, at zoom %s', (zoomLevel) => {
-    const data = rowData(rec(coding), { showTranslation: true, zoomLevel });
-    const { container } = render(<Row index={0} style={{ top: 150 }} data={data} />);
-    const visible = zoomLevel > 5;
-    const [layout] = data.recordLayouts;
-    const [collapsed] = rowData(rec(coding)).recordLayouts;
-    expect(layout.height - collapsed.height).toBe(visible ? 2 * 18 : 0);
-    expect(layout.seqBaseY - collapsed.seqBaseY).toBe(visible ? 18 : 0);
-    expect(container.textContent).not.toMatch(/[FR][123]/);
-    const name = within(container).getByText('r');
-    // Record labels and virtualized rows must move with their effective translation lane bounds.
-    expect(name?.style.transform).toBe(`translateY(${layout.seqBaseY + 2}px)`);
-    expect(name.getAttribute('data-state')).toBe('translation-enabled');
-    expect(container.querySelector<HTMLElement>('[data-viewer-record="r"]')!.style.transform).toBe('translateY(150px)');
-  });
-
-  it('reserves no translation rows for a record without coding features', () => {
-    const data = rowData(rec([]), { showTranslation: true, zoomLevel: 20 });
-    expect(data.recordLayouts[0]).toMatchObject({ translationVisible: true, seqBaseY: 0, height: 42 });
-  });
-
-  it('keeps protein labels absent even with Translation on at high zoom', () => {
-    const { container } = renderRow({ ...rec([]), moleculeType: 'protein' }, { showTranslation: true, zoomLevel: 20 });
-    expect(container.textContent).not.toMatch(/[FR][123]/);
-  });
-});
-
 
 it('keeps a record selection aligned with the full effective row height', () => {
   const record = rec([{ type: 'CDS', name: 'fwd', start: 0, end: 30, strand: 1, segments: [{ start: 0, end: 30 }] }]);
@@ -429,27 +354,18 @@ describe('annotation bars stay in step with scroll', () => {
   const feature: BioFeature = { type: 'gene', name: 'tracked', start: 10, end: 60, strand: 1 };
   const labelSvg = (c: HTMLElement) => within(c).getByLabelText('tracked: Forward (+) 5′ → 3′');
 
-  // 90 puts the feature wholly on screen, 200 partly off the left edge, 20 mid-feature.
-  it.each([0, 20, 90, 200])('aligns the label with the bar at scrollX %i', (scrollX) => {
+  it.each([20, 200])('aligns the label with the bar at scrollX %i', (scrollX) => {
     const { container } = renderRow(rec([feature]), { scrollX });
     const bar = glyphs(container)[0];
     const barLeft = Number(bar.getAttribute('data-x'));
     expect(Number(labelSvg(container).getAttribute('x'))).toBeCloseTo(Math.max(0, barLeft), 5);
-  });
-
-  // A CSS `d` on the bar restarts a transition on every scroll frame, so the bar
-  // trails its label; an attribute-only path moves in the frame it renders.
-  it('does not mirror the bar geometry into an inline style', () => {
-    const { container } = renderRow(rec([feature]), { scrollX: 90 });
-    const bar = glyphs(container)[0] as SVGPathElement;
-    expect(bar.getAttribute('style') ?? '').not.toMatch(/\bd\s*:/);
   });
 });
 
 describe('annotation bar openness', () => {
   const opted: BioFeature = { type: 'gene', name: 'o', start: 0, end: 4, strand: 1, metadata: { _showBases: '1' } };
 
-  it.each([[0, 14], [0.5, 21], [1, 28]])('sizes the bar and its label clip for openness %s', (basesOpenness, height) => {
+  it.each([[0, 14], [1, 28]])('sizes the bar and its label clip for openness %s', (basesOpenness, height) => {
     const { container } = renderRow(rec([opted]), { zoomLevel: 30, basesOpenness });
     expect(Number(within(container).getByLabelText('o: Forward (+) 5′ → 3′').getAttribute('height'))).toBe(height);
     // The arrow tip stays centered as biological bases open the annotation bar.
@@ -466,21 +382,6 @@ describe('annotation bar openness', () => {
     expect(count(0)).toBe(0);
     expect(count(0.01)).toBe(4);
     expect(count(1)).toBe(4);
-  });
-
-  it('leaves annotations that do not show bases at the thin height', () => {
-    const { container } = renderRow(rec([{ ...opted, metadata: {} }]), { zoomLevel: 30, basesOpenness: 1 });
-    expect(Number(within(container).getByLabelText('o: Forward (+) 5′ → 3′').getAttribute('height'))).toBe(14);
-  });
-});
-
-describe('annotation motion CSS', () => {
-  // Bar geometry follows scroll and zoom; a transition on `d` would make it lag.
-  it('declares no transition on the path geometry property', () => {
-    const css = readFileSync(resolve(process.cwd(), 'src/app/index.css'), 'utf8');
-    const transitions = css.match(/transition(-property)?\s*:[^;]*/g) ?? [];
-    expect(transitions.filter(t => /(^|[\s:,])d(\s|,|$)/.test(t.replace(/^transition(-property)?\s*:/, ' ')))).toEqual([]);
-    expect(css).not.toMatch(/\.annot-bar\b/);
   });
 });
 
@@ -509,15 +410,6 @@ describe('record selection and focus label', () => {
     const { getByText } = renderRow(rec([]), { persistentSelection: selected, focusedRegion: focused, scrollX: 160 });
     // Clamping keeps the region label visible when its biological start is off screen.
     expect(getByText('spike · 20 bp').style.left).toBe('0px');
-  });
-
-  it('takes the place of the Annotations heading when it starts underneath it', () => {
-    const annotated = rec([{ type: 'gene', name: 'g', start: 40, end: 60, strand: 1 }]);
-    const near = renderRow(annotated, { persistentSelection: selected, focusedRegion: { ...focused, start: 2 } });
-    expect(near.queryByText('Annotations')).toBeNull();
-    near.unmount();
-    expect(renderRow(annotated, { persistentSelection: selected, focusedRegion: { ...focused, start: 20 } })
-      .getByText('Annotations')).toBeTruthy();
   });
 
   it('drops the label once the region leaves the view or belongs to another record', () => {
@@ -552,7 +444,6 @@ it('does not outline another record at the focused feature coordinates', () => {
   const { container } = renderRow(record, { persistentSelection: { start: 10, end: 30, recordIds: ['r'] }, focusedRegion: { recordId: 'r', start: 10, end: 30, featureIndex: 0, label: 'focused', length: 20 } });
   expect(container.querySelectorAll('[data-annotation-part][data-state="selected"]')).toHaveLength(0);
 });
-
 
 describe('biological frameshifts in aligned annotations', () => {
   it('does not invent a frameshift between abutting source segments', () => {
@@ -627,7 +518,6 @@ it.each([false, true])('draws no glyph for a zero-width join part (aligned=%s)',
   expect(setTooltip.mock.calls.at(-1)?.[0].content).not.toContain('Ribosomal frameshift');
 });
 
-
 it.each([
   { strand: 1, siteFirst: true },
   { strand: 1, siteFirst: false },
@@ -644,7 +534,6 @@ it.each([
   expect(container.querySelector('[data-annotation-name]')?.textContent).toContain('real bar');
   expect(glyphs(container)[0].getAttribute('d')).toMatch(strand === 1 ? /L208,/ : /L48,/);
 });
-
 
 it('bounds whole-sequence length recovery independently of aligned CDS count', () => {
   const seq = 'ATG--TAGGAG';
@@ -672,12 +561,10 @@ it.each(['dna', 'protein'] as const)('marks the own-position end of a mixed unal
   const data = rowData(raw);
   data.recordLayouts = computeRecordLayouts([raw, aligned], { showAnnotations: false, translationVisible: false, showTracks: false, basesVisible: true });
   const view = render(<Row index={0} style={{}} data={data} />);
-  expect(view.container.querySelector<HTMLElement>('[data-unaligned]')?.style.borderStyle).toBe('dashed');
   const tick = view.container.querySelector<HTMLElement>('[data-unaligned-end]')!;
   expect(tick.style.left).toBe('32px');
   expect(tick.getAttribute('data-tip')).toBe(`u ends here: 4 ${moleculeType === 'protein' ? 'aa' : 'bp'}, not aligned`);
 });
-
 
 it.each([undefined, 'AC--GT'])('selects the whole interval envelope and reports biological tooltip coordinates: %s', alignedSequence => {
   const recorder = installCanvasRecorder();

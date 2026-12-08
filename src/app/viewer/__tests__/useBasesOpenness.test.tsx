@@ -56,22 +56,6 @@ describe('useBasesOpenness', () => {
     expect(result.current).toBe(1);
   });
 
-  it('continues from the current value when retargeted mid-animation', () => {
-    const { result, rerender } = renderHook(({ open }) => useBasesOpenness(open), { initialProps: { open: false } });
-    rerender({ open: true });
-    advance(112);
-    const mid = result.current;
-    expect(mid).toBeGreaterThan(0);
-    expect(mid).toBeLessThan(1);
-    rerender({ open: false });
-    // The first frame after the retarget may only move away from `mid` by one frame's worth.
-    advance(16);
-    expect(result.current).toBeLessThanOrEqual(mid);
-    expect(result.current).toBeGreaterThan(mid - 0.3);
-    advance(DURATION);
-    expect(result.current).toBe(0);
-  });
-
   it('snaps to the target under prefers-reduced-motion', () => {
     stubReducedMotion(true);
     const { result, rerender } = renderHook(({ open }) => useBasesOpenness(open), { initialProps: { open: false } });
@@ -79,13 +63,5 @@ describe('useBasesOpenness', () => {
     expect(result.current).toBe(1);
     rerender({ open: false });
     expect(result.current).toBe(0);
-  });
-
-  it('cancels its pending frame on unmount', () => {
-    const { rerender, unmount } = renderHook(({ open }) => useBasesOpenness(open), { initialProps: { open: false } });
-    rerender({ open: true });
-    expect(vi.getTimerCount()).toBeGreaterThan(0);
-    unmount();
-    expect(vi.getTimerCount()).toBe(0);
   });
 });

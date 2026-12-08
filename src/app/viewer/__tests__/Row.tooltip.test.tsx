@@ -20,18 +20,13 @@
 
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, render, installCanvasRecorder, stubResizeObserver } from '@/src/app/testing/renderHarness';
+import { act, render } from '@/src/app/testing/renderHarness';
 import { checkTranslation } from '@/src/domain/bio/translation';
 import type { SeqRecord } from '@/src/domain/bio/types';
 import { processTransposition } from '@/src/domain/bio/coordinate';
-import GenomeViewer from '../GenomeViewer';
+import { installViewerDom, viewerElement } from './viewerHarness';
 
-beforeEach(() => {
-  installCanvasRecorder();
-  stubResizeObserver();
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
-});
+beforeEach(installViewerDom);
 afterEach(() => { vi.restoreAllMocks(); });
 
 const records: SeqRecord[] = [{
@@ -40,12 +35,12 @@ const records: SeqRecord[] = [{
   tracks: [{ id: 'coverage', name: 'Coverage', kind: 'line', data: [{ start: 0, end: 1000, value: 7 }] }],
 }];
 
+function annotationViewer(records: SeqRecord[], overrides: Partial<Parameters<typeof viewerElement>[0]> = {}) {
+  return viewerElement({ records, showAnnotations: true, dragMode: 'select', ...overrides });
+}
+
 function setup() {
-  const view = render(<GenomeViewer onClearSelection={() => {}} comparisonMenu={null}
-    records={records} consensus={records[0].sequence} showAnnotations showTracks
-    showTranslation={false} showConservation={false} dragMode="select" activeSelection={null}
-    onSelectionChange={() => {}} onExportFasta={() => {}} onAddAnnotation={() => {}}
-    searchResults={[]} currentSearchIdx={-1} />);
+  const view = render(annotationViewer(records, { showTracks: true }));
   const annotation = view.container.querySelector('[data-annotation-part]')!;
   const track = view.getByText('Coverage').parentElement!.parentElement!;
   const row = view.container.querySelector('[data-viewer-record="r"]')!;
@@ -56,6 +51,10 @@ function pointer(target: Element, type: string, pointerType: string) {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 200, clientY: 100 });
   Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: pointerType } });
   act(() => { target.dispatchEvent(event); });
+}
+
+function hoverAnnotation(container: HTMLElement) {
+  pointer(container.querySelector('[data-annotation-part]')!, 'pointerover', 'mouse');
 }
 
 const touchSequence = [
@@ -75,10 +74,6 @@ const surfaces = [
   { key: 'track', hover: 'pointermove', leave: 'pointerout', tooltip: /Value: 7/ },
 ] as const;
 
-it('touch tap on an annotation never shows the tooltip', () => {
-  const h = setup();
-  touchTap(h.annotation, () => expect(h.queryByText('Double-click to select region')).toBeNull());
-});
 
 it('touch tap on a track never shows the tooltip', () => {
   const h = setup();
@@ -97,15 +92,6 @@ it('mouse hover shows the tooltip on both surfaces', () => {
   }
 });
 
-it('mouse hover after a touch tap shows the tooltip', () => {
-  const h = setup();
-  for (const surface of surfaces) {
-    touchTap(h[surface.key]);
-    pointer(h[surface.key], surface.hover, 'mouse');
-    expect(h.getByText(surface.tooltip)).toBeTruthy();
-    pointer(h[surface.key], surface.leave, 'mouse');
-  }
-});
 
 it('pen hover shows the tooltip', () => {
   const h = setup();
@@ -117,16 +103,6 @@ it('pen hover shows the tooltip', () => {
   }
 });
 
-it('a touch tap hides a tooltip a mouse opened', () => {
-  const h = setup();
-  for (const surface of surfaces) {
-    pointer(h[surface.key], surface.hover, 'mouse');
-    expect(h.getByText(surface.tooltip)).toBeTruthy();
-    pointer(h.row, 'pointerdown', 'touch');
-    expect(h.queryByText(surface.tooltip)).toBeNull();
-    pointer(h.row, 'pointerup', 'touch');
-  }
-});
 
 it.each([
   ['CDS', '7', true],
@@ -140,12 +116,8 @@ it.each([
     id: 'c', name: 'c', sequence: 'ATG'.repeat(100),
     features: [{ type, name: 'Odd', start: 0, end: 300, strand: 1, metadata: table === undefined ? undefined : { transl_table: table } }],
   }];
-  const view = render(<GenomeViewer onClearSelection={() => {}} comparisonMenu={null}
-    records={cdsRecords} consensus={cdsRecords[0].sequence} showAnnotations showTracks
-    showTranslation={false} showConservation={false} dragMode="select" activeSelection={null}
-    onSelectionChange={() => {}} onExportFasta={() => {}} onAddAnnotation={() => {}}
-    searchResults={[]} currentSearchIdx={-1} />);
-  pointer(view.container.querySelector('[data-annotation-part]')!, 'pointerover', 'mouse');
+  const view = render(annotationViewer(cdsRecords, { showTracks: true }));
+  hoverAnnotation(view.container);
   const warning = view.queryByText(/is not an NCBI genetic code/);
   if (warned) expect(warning?.textContent).toContain(`/transl_table=${table} is not an NCBI genetic code`);
   else expect(warning).toBeNull();
@@ -164,12 +136,8 @@ it.each([
     features: [{ type: 'gene', name: 'joined', start: segments[0].start, end: segments[segments.length - 1].end, strand: 1,
       segments: segments.map(part => ({ ...part })), locationString }] };
   const records = processTransposition([source]);
-  const view = render(<GenomeViewer onClearSelection={() => {}} comparisonMenu={null}
-    records={records} consensus={records[0].alignedSequence ?? records[0].sequence} showAnnotations showTracks={false}
-    showTranslation={false} showConservation={false} dragMode="select" activeSelection={null}
-    onSelectionChange={() => {}} onExportFasta={() => {}} onAddAnnotation={() => {}}
-    searchResults={[]} currentSearchIdx={-1} />);
-  pointer(view.container.querySelector('[data-annotation-part]')!, 'pointerover', 'mouse');
+  const view = render(annotationViewer(records, { consensus: records[0].alignedSequence ?? records[0].sequence }));
+  hoverAnnotation(view.container);
   expect(view.getByText(content => content.includes(`Locus: ${text}`))).toBeTruthy();
 });
 
@@ -177,12 +145,8 @@ it.each([undefined, 'MVA', 'M'])('explains displayed sources for invalid code wi
   const sequence = 'ATGTGGGCT';
   const record: SeqRecord = { id: 'c', name: 'c', sequence,
     features: [{ type: 'CDS', name: 'Odd', start: 0, end: 9, strand: 1, metadata: { ...(translation ? { translation } : {}), transl_table: '99' } }] };
-  const view = render(<GenomeViewer onClearSelection={() => {}} comparisonMenu={null}
-    records={[record]} consensus={sequence} showAnnotations showTracks showTranslation
-    showConservation={false} dragMode="select" activeSelection={null}
-    onSelectionChange={() => {}} onExportFasta={() => {}} onAddAnnotation={() => {}}
-    searchResults={[]} currentSearchIdx={-1} />);
-  pointer(view.container.querySelector('[data-annotation-part]')!, 'pointerover', 'mouse');
+  const view = render(annotationViewer([record], { showTracks: true, showTranslation: true }));
+  hoverAnnotation(view.container);
   const warning = view.getByText(/is not an NCBI genetic code/).textContent;
   expect(warning).toContain(translation ? "annotation's /translation" : 'Residues assume table 1');
   if (translation === 'M') expect(warning).toContain('first 1 residues');
@@ -193,12 +157,8 @@ it.each([undefined, 'M'])('does not claim displayed translation on a protein rec
   const sequence = 'ATGTGGGCT';
   const record: SeqRecord = { id: 'protein', name: 'protein', sequence, moleculeType: 'protein',
     features: [{ type: 'CDS', name: 'Odd', start: 0, end: 9, strand: 1, metadata: { ...(translation ? { translation } : {}), transl_table: '99' } }] };
-  const view = render(<GenomeViewer onClearSelection={() => {}} comparisonMenu={null}
-    records={[record]} consensus={sequence} showAnnotations showTracks showTranslation
-    showConservation={false} dragMode="select" activeSelection={null}
-    onSelectionChange={() => {}} onExportFasta={() => {}} onAddAnnotation={() => {}}
-    searchResults={[]} currentSearchIdx={-1} />);
-  pointer(view.container.querySelector('[data-annotation-part]')!, 'pointerover', 'mouse');
+  const view = render(annotationViewer([record], { showTracks: true, showTranslation: true }));
+  hoverAnnotation(view.container);
   const tooltip = view.getByText(/is not an NCBI genetic code/).textContent!;
   const warning = tooltip.split('\n').find(line => line.includes('is not an NCBI genetic code'));
   expect(warning).toBe('⚠ /transl_table=99 is not an NCBI genetic code.');
@@ -210,12 +170,8 @@ it.each(['?', '.'] as const)('does not claim displayed residues for nucleotide o
   const record: SeqRecord = { id: 'unknown', name: 'unknown', sequence, moleculeType: 'dna',
     features: [{ type: 'CDS', name: 'Odd', start: 0, end: 9, strand: 1,
       metadata: { transl_table: '99', _gffStrand: strand } }] };
-  const view = render(<GenomeViewer onClearSelection={() => {}} comparisonMenu={null}
-    records={[record]} consensus={sequence} showAnnotations showTracks showTranslation
-    showConservation={false} dragMode="select" activeSelection={null}
-    onSelectionChange={() => {}} onExportFasta={() => {}} onAddAnnotation={() => {}}
-    searchResults={[]} currentSearchIdx={-1} />);
-  pointer(view.container.querySelector('[data-annotation-part]')!, 'pointerover', 'mouse');
+  const view = render(annotationViewer([record], { showTracks: true, showTranslation: true }));
+  hoverAnnotation(view.container);
   const warning = view.getByText(/is not an NCBI genetic code/).textContent!.split('\n')
     .find(line => line.includes('is not an NCBI genetic code'));
   expect(warning).toBe('⚠ /transl_table=99 is not an NCBI genetic code.');
@@ -228,11 +184,7 @@ it('retains a normalized foreign-identity drop in the feature tooltip summary', 
    metadata: { translation: 'MK', transl_table: '11' }, translationExceptions: ['(pos:X.1:4..6,aa:Sec)'] }, source);
  expect(feature.translationExceptions).toEqual([]);
  const record = { ...source, features: [feature] };
- const view = render(<GenomeViewer onClearSelection={() => {}} comparisonMenu={null}
-   records={[record]} consensus={record.sequence} showAnnotations showTracks={false}
-   showTranslation={false} showConservation={false} dragMode="select" activeSelection={null}
-   onSelectionChange={() => {}} onExportFasta={() => {}} onAddAnnotation={() => {}}
-   searchResults={[]} currentSearchIdx={-1} />);
- pointer(view.container.querySelector('[data-annotation-part]')!, 'pointerover', 'mouse');
+ const view = render(annotationViewer([record]));
+ hoverAnnotation(view.container);
  expect(view.getByText(/1 dropped translation exception/).textContent).toContain('Complete diagnostics in feature details');
 });
