@@ -315,8 +315,8 @@ it('rebases a bare forward exception on a linear mixed CDS with a minus majority
 
 it('preserves both open boundaries on an attached full-length GFF3 source region', () => {
   const record: SeqRecord = { id: 'r', name: 'r', sequence: 'ATGAAATAA', features: [] };
-  const { features, details } = parseGFF3('r\ts\tregion\t1\t9\t.\t+\t.\tID=r;gbkey=Src;organism=synthetic%20construct;mol_type=genomic%20DNA;partial=true;start_range=.,1;end_range=9,.');
-  const attached = applyAnnotations([record], features, details);
+  const { features, details, notices, landmarks } = parseGFF3('r\ts\tregion\t1\t9\t.\t+\t.\tID=r;gbkey=Src;organism=synthetic%20construct;mol_type=genomic%20DNA;partial=true;start_range=.,1;end_range=9,.');
+  const attached = applyAnnotations([record], features, details, undefined, notices, landmarks);
   expect(attached.refusal).toBeUndefined();
   const { text } = exportToGff3([reopenProject(attached.next[0])]);
   const source = text.split('\n').find(line => line.split('\t')[2] === 'region')!;
@@ -527,8 +527,8 @@ const openSourceEnd = '##gff-version 3\nx\t.\tregion\t1\t12\t.\t+\t.\tID=landmar
 
 function attachOpenSourceEnd(secondLocation: string) {
   const record = reopenGenBank(twoSources(secondLocation));
-  const { features, details } = parseGFF3(openSourceEnd);
-  const attached = applyAnnotations([record], features, details);
+  const { features, details, notices, landmarks } = parseGFF3(openSourceEnd);
+  const attached = applyAnnotations([record], features, details, undefined, notices, landmarks);
   expect(attached.refusal).toBeUndefined();
   return attached;
 }
@@ -632,9 +632,9 @@ it.each([
     'x\tRefSeq\tgene\t1\t6\t.\t+\t.\tID=g;Name=Original;insdc_remote=1:AB123.1:1..3',
     `x\tRefSeq\tmRNA\t1\t6\t.\t+\t.\tID=t;${key}=g;Name=Child`,
   ].join('\n'));
-  const fileA = applyAnnotations([record], first.features, first.details).next[0];
+  const fileA = applyAnnotations([record], first.features, first.details, undefined, first.notices, first.landmarks).next[0];
   const second = parseGFF3('##gff-version 3\nx\tRefSeq\tgene\t7\t12\t.\t+\t.\tID=g;Name=Unrelated');
-  const attachSecond = (target: SeqRecord) => applyAnnotations([target], second.features, second.details).next[0];
+  const attachSecond = (target: SeqRecord) => applyAnnotations([target], second.features, second.details, undefined, second.notices, second.landmarks).next[0];
   const withBoth = exportToGff3([reopenProject(attachSecond(fileA))]);
   expect.soft(withBoth.text).toContain(linked + '\n');
   expect.soft(withBoth.report.droppedAttributes).toBe(0);

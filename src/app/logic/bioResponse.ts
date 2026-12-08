@@ -23,7 +23,7 @@ import { SeqRecord, BioFeature, QuantitativeTrack, DetailKey, SequenceDetails } 
 import { makeUniqueId, sanitizeId } from '@/src/app/logic/idHelpers';
 import { DETAIL_QUALIFIER, readDetails, writeDetails, isDetailEdited } from '@/src/domain/bio/details';
 import { findSessionTypeConflict, isGappedCopyOf, type SessionTypeConflict } from '@/src/domain/bio/sequence';
-import { wrapExtendedRows, type GffImportNotice, type GffLandmark, type GffSourceRegion } from '@/src/core/formats/gff3';
+import { GffCrossingError, wrapExtendedRows, type GffImportNotice, type GffLandmark, type GffSourceRegion } from '@/src/core/formats/gff3';
 import type { BatchIdMap, FastaAlignedRecord } from '@/src/workers/protocol';
 
 const detailQualifiers = new Set([...Object.values(DETAIL_QUALIFIER), 'country', 'nat-host', 'collection-date']);
@@ -150,16 +150,26 @@ export function applyParseSuccess(
   return { next: [...prev, ...newRecords], count: newRecords.length, idMap };
 }
 
-/** A circular declaration must name the matched record's topology and length (#332). */
+/**
+ * Refuses a circular declaration that disagrees with itself, with `##sequence-region` or with the
+ * matched record's length or topology, and a wrapped feature on a linear record.
+ */
 function topologyRefusal(
   id: string, record: SeqRecord, items: (BioFeature | QuantitativeTrack)[], landmark: GffLandmark = {},
 ): string | undefined {
   const length = record.sequence.length;
-  if (landmark.circularLength !== undefined && landmark.circularLength !== length) {
-    return `GFF3 landmark ${id} declares Is_circular=true for ${landmark.circularLength} bases, but sequence ${record.id} has ${length}.`;
+  const declared = landmark.circularLengths ?? [];
+  if (declared.length > 1) {
+    return `GFF3 landmark ${id} has Is_circular=true rows ending at ${declared.join(' and ')}, which disagree on its length.`;
+  }
+  if (declared.length === 1 && landmark.length !== undefined && declared[0] !== landmark.length) {
+    return `GFF3 landmark ${id} has an Is_circular=true row ending at ${declared[0]}, but its ##sequence-region gives ${landmark.length} bases.`;
+  }
+  if (declared.length === 1 && declared[0] !== length) {
+    return `GFF3 landmark ${id} declares Is_circular=true for ${declared[0]} bases, but sequence ${record.id} has ${length}.`;
   }
   if (record.isCircular) return undefined;
-  if (landmark.circularLength !== undefined) return `GFF3 landmark ${id} declares Is_circular=true, but sequence ${record.id} is linear.`;
+  if (declared.length === 1) return `GFF3 landmark ${id} declares Is_circular=true, but sequence ${record.id} is linear.`;
   const wrapped = items.find((item): item is BioFeature => !('data' in item)
     && (item.start > item.end || !!item.segments?.some(part => part.start > part.end)));
   if (wrapped) return `GFF3 landmark ${id} has a wrapped feature ${wrapped.name}, but sequence ${record.id} is linear.`;
@@ -168,7 +178,7 @@ function topologyRefusal(
 /**
  * GFF3 1.26 columns 4-5 extend the end of a row that crosses the origin of a circular landmark.
  * NCBI's documented origin-spanning rows sit in files with only `##sequence-region`, so the
- * matched circular record supplies the topology when the file declares none (#332).
+ * matched circular record supplies the topology when the file declares none.
  */
 function readUndeclaredCrossings(
   id: string, record: SeqRecord, items: (BioFeature | QuantitativeTrack)[], landmark: GffLandmark = {},
@@ -193,7 +203,9 @@ function readUndeclaredCrossings(
       warning: `${names} past base ${length} and ${crossed.length === 1 ? 'was' : 'were'} read as crossing the origin of the circular sequence (GFF3 1.26 columns 4-5). The GFF3 file does not declare landmark ${id} circular.${crossed.length === 1 ? '' : ` Features: ${crossed.join(', ')}.`}`,
     };
   } catch (error) {
-    return { refusal: `GFF3 landmark ${id}: ${(error as Error).message}` };
+    if (error instanceof GffCrossingError) return { refusal: `GFF3 landmark ${id}: ${error.message}` };
+    console.error(error);
+    return { refusal: `Internal error while reading rows past the end of sequence ${record.id} (GFF3 landmark ${id}): ${(error as Error).message}` };
   }
 }
 
@@ -258,12 +270,15 @@ export function applyAnnotations(
         ? { ...feature, metadata: { ...metadata, _gffNamespace: namespace } }
         : feature;
     };
-    let items = (annotations[id] ?? []).map(item => !('data' in item) && item.metadata?._gffPhases !== undefined ? withNamespace(item) : item);
+    const parsed = (annotations[id] ?? []).map(item => !('data' in item) && item.metadata?._gffPhases !== undefined ? withNamespace(item) : item);
     const source = details[id];
     const candidate = source && { ...source, feature: withNamespace(source.feature) };
-    const topology = readTopology(id, record, items, Object.hasOwn(gffLandmarks, id) ? gffLandmarks[id] : undefined);
+    // A source region that does not span the record attaches as an ordinary feature, so it takes the same checks.
+    const wholeSource = candidate && candidate.start === 0 && candidate.end === record.sequence.length;
+    const checked = candidate && !wholeSource ? [...parsed, candidate.feature] : parsed;
+    const topology = readTopology(id, record, checked, Object.hasOwn(gffLandmarks, id) ? gffLandmarks[id] : undefined);
     if ('refusal' in topology) return { next: prev, totalAdded: 0, unmatched: [], warnings: [], refusal: topology.refusal };
-    items = topology.items;
+    const items = topology.items;
     if (topology.warning) warnings.push(`${record.id}: ${topology.warning}`);
     if (Object.hasOwn(gffNotices, id)) {
       for (const notice of gffNotices[id]) {
@@ -273,22 +288,20 @@ export function applyAnnotations(
         }
       }
     }
-    if (candidate) {
-      if (candidate.start === 0 && candidate.end === record.sequence.length) {
-        const current = readDetails(record);
-        const fills: SequenceDetails = {};
-        for (const key of Object.keys(candidate.details) as DetailKey[]) {
-          if (!current[key] && !isDetailEdited(record, key)) fills[key] = candidate.details[key];
+    if (wholeSource) {
+      const current = readDetails(record);
+      const fills: SequenceDetails = {};
+      for (const key of Object.keys(candidate.details) as DetailKey[]) {
+        if (!current[key] && !isDetailEdited(record, key)) fills[key] = candidate.details[key];
+      }
+      if (Object.keys(fills).length > 0) {
+        const fileDetails = { ...record.fileDetails };
+        for (const key of Object.keys(fills) as DetailKey[]) {
+          if (!fileDetails[key]) fileDetails[key] = fills[key];
         }
-        if (Object.keys(fills).length > 0) {
-          const fileDetails = { ...record.fileDetails };
-          for (const key of Object.keys(fills) as DetailKey[]) {
-            if (!fileDetails[key]) fileDetails[key] = fills[key];
-          }
-          record = { ...writeDetails(record, fills), fileDetails };
-        }
-        record = mergeSourceRegion(record, candidate.feature, warnings);
-      } else items.push(candidate.feature);
+        record = { ...writeDetails(record, fills), fileDetails };
+      }
+      record = mergeSourceRegion(record, candidate.feature, warnings);
     }
     if (items.length > 0) {
       record = {

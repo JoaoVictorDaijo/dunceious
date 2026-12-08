@@ -21,8 +21,9 @@
 // GFF3 1.26 columns 4-5: "For features that cross the origin of a circular feature (e.g. most
 // bacterial genomes, plasmids, and some viral genomes), the requirement for start to be less than
 // or equal to end is satisfied by making end = the position of the end + the length of the
-// landmark feature." Expected bases are read from the record by hand (#332).
+// landmark feature." Expected bases are read from the record by hand.
 import { expect, it } from 'vitest';
+import { exportToGff3 } from '@/src/core/formats/gff3';
 import { extractCodingSequence } from '@/src/domain/bio/sequence';
 import type { SeqRecord } from '@/src/domain/bio/types';
 import { handleBioMessage } from '@/src/workers/handlers/bio';
@@ -30,13 +31,17 @@ import { applyAnnotations } from '../bioResponse';
 
 const record = (isCircular: boolean, sequence = 'AAACTAACCATG'): SeqRecord => ({ id: 'x', name: 'x', sequence, features: [], isCircular });
 
+const parse = (rows: string[]) => handleBioMessage({ type: 'PARSE_ANNOTATIONS', filename: 'x.gff3', content: ['##gff-version 3', ...rows].join('\n') });
+
 function attach(target: SeqRecord, rows: string[]) {
-  const response = handleBioMessage({ type: 'PARSE_ANNOTATIONS', filename: 'x.gff3', content: ['##gff-version 3', ...rows].join('\n') });
+  const response = parse(rows);
   if (response.type !== 'ANNOTATIONS_SUCCESS') throw new Error(JSON.stringify(response));
   return applyAnnotations([target], response.annotations, response.details, response.idMap, response.gffNotices, response.gffLandmarks);
 }
 
 const codingSequence = (target: SeqRecord) => extractCodingSequence(target.features[0], target.sequence, { isCircular: target.isCircular }).codingSeq;
+const declared = (rows: string[]) => ['##sequence-region x 1 12', 'x\t.\tregion\t1\t12\t.\t+\t.\tID=x;Is_circular=true', ...rows];
+const byId = (target: SeqRecord, id: string) => target.features.find(feature => feature.metadata?.ID === id)!;
 
 it('reads an extended row as crossing the origin when only ##sequence-region names the landmark', () => {
   const result = attach(record(true), ['##sequence-region x 1 12', 'x\t.\tCDS\t10\t15\t.\t+\t0\tID=c']);
@@ -90,8 +95,8 @@ it('leaves a circular record unchanged when no row passes its end', () => {
   expect(result.next[0].features[0]).toMatchObject({ start: 3, end: 9 });
 });
 
-it('takes Is_circular=true on a whole-length landmark row of any type as the declaration', () => {
-  const rows = ['##sequence-region x 1 12', 'x\tEnsembl\tchromosome\t1\t12\t.\t.\t.\tID=chromosome:x;Is_circular=true', 'x\t.\tCDS\t10\t15\t.\t+\t0\tID=c'];
+it('takes Is_circular=true on a base-1 landmark row of any type as the declaration', () => {
+  const rows = ['##sequence-region x 1 12', 'x\t.\tchromosome\t1\t12\t.\t.\t.\tID=chromosome:x;Is_circular=true', 'x\t.\tCDS\t10\t15\t.\t+\t0\tID=c'];
   expect(attach(record(false), rows).refusal).toBe('GFF3 landmark x declares Is_circular=true, but sequence x is linear.');
   const circular = attach(record(true), rows);
   expect(circular.refusal).toBeUndefined();
@@ -107,4 +112,78 @@ it.each([false, true])('refuses a circular declaration whose length differs from
   ]);
   expect(result.refusal).toBe('GFF3 landmark x declares Is_circular=true for 12 bases, but sequence x has 14.');
   expect(result.warnings).toEqual([]);
+});
+
+it.each([false, true])('splits a row covering the whole molecule into both origin sides (declared: %s)', isDeclared => {
+  // GFF3 1.26: end = 1 + 12 = 13 for a feature from base 2 round to base 1.
+  const rows = ['x\t.\tCDS\t2\t13\t.\t+\t0\tID=c'];
+  const result = attach(record(true), isDeclared ? declared(rows) : rows);
+  expect(result.refusal).toBeUndefined();
+  const cds = byId(result.next[0], 'c');
+  expect(cds.segments).toEqual([{ start: 1, end: 12 }, { start: 0, end: 1 }]);
+  expect(extractCodingSequence(cds, result.next[0].sequence, { isCircular: true }).codingSeq).toBe('AACTAACCATGA');
+});
+
+it('refuses a row that starts past the end, with or without a declaration', () => {
+  expect(attach(record(true), ['x\t.\tgene\t13\t15\t.\t+\t.\tID=g']).refusal)
+    .toBe('GFF3 landmark x: g has a row 13..15 that is not one crossing of the 12-base origin.');
+  expect(parse(declared(['x\t.\tgene\t13\t15\t.\t+\t.\tID=g']))).toMatchObject({
+    type: 'ERROR', error: 'GFF3 row 4: g has a row 13..15 that is not one crossing of the 12-base origin.',
+  });
+});
+
+it('checks a source region that does not span the record like any other row', () => {
+  const extended = attach(record(true), ['x\t.\tregion\t1\t15\t.\t+\t.\tID=x;gbkey=Src']);
+  expect(extended.refusal).toBe('GFF3 landmark x: x has a row 1..15 that is not one crossing of the 12-base origin.');
+  // A short source region is not a landmark length, so the extended gene still crosses the origin.
+  const short = attach(record(true), ['x\t.\tregion\t1\t8\t.\t+\t.\tID=x;gbkey=Src', 'x\t.\tgene\t10\t15\t.\t+\t.\tID=g']);
+  expect(short.refusal).toBeUndefined();
+  expect(byId(short.next[0], 'g').segments).toEqual([{ start: 9, end: 12 }, { start: 0, end: 3 }]);
+});
+
+it('reads a two-row minus-strand CDS with part ranks the same way as the declared path', () => {
+  // part 1 = reverse complement of 10..12 + 1..3 (ATGAAA) = TTTCAT; part 2 = reverse complement of 5..7 (TAA) = TTA.
+  const rows = ['x\t.\tCDS\t10\t15\t.\t-\t0\tID=m;part=1/2', 'x\t.\tCDS\t5\t7\t.\t-\t0\tID=m;part=2/2'];
+  const result = attach(record(true), ['##sequence-region x 1 12', ...rows]);
+  const cds = byId(result.next[0], 'm');
+  expect(extractCodingSequence(cds, result.next[0].sequence, { isCircular: true }).codingSeq).toBe('TTTCATTTA');
+  expect(cds).toEqual(byId(attach(record(true), declared(rows)).next[0], 'm'));
+});
+
+it('keeps the parent strand of a mixed-strand feature the same as the declared path', () => {
+  const rows = ['x\t.\tmisc_feature\t10\t14\t.\t-\t.\tID=m', 'x\t.\tmisc_feature\t5\t7\t.\t+\t.\tID=m'];
+  const undeclared = byId(attach(record(true), ['##sequence-region x 1 12', ...rows]).next[0], 'm');
+  expect(undeclared).toEqual(byId(attach(record(true), declared(rows)).next[0], 'm'));
+  expect(undeclared.strand).toBe(-1);
+});
+
+it('keeps open NCBI ranges on the outer ends of a split row and writes them back on export', () => {
+  const row = 'x\t.\tCDS\t10\t15\t.\t+\t0\tID=c;partial=true;start_range=.,10;end_range=15,.';
+  const result = attach(record(true), ['##sequence-region x 1 12', row]);
+  const cds = byId(result.next[0], 'c');
+  expect(cds.segments).toMatchObject([{ start: 9, end: 12, partialStart: true }, { start: 0, end: 3, partialEnd: true }]);
+  expect(cds).toEqual(byId(attach(record(true), declared([row])).next[0], 'c'));
+  const exported = exportToGff3(result.next).text.split('\n').find(line => line.includes('\tCDS\t'))!;
+  expect(exported).toMatch(/\tCDS\t10\t15\t/);
+  expect(exported).toContain('start_range=.,10');
+  expect(exported).toContain('end_range=15,.');
+});
+
+it.each([
+  ['chromosome first', ['x\t.\tchromosome\t1\t12\t.\t.\t.\tID=c;Is_circular=true', 'x\t.\tregion\t1\t9\t.\t+\t.\tID=r;Is_circular=true'], '12 and 9'],
+  ['region first', ['x\t.\tregion\t1\t9\t.\t+\t.\tID=r;Is_circular=true', 'x\t.\tchromosome\t1\t12\t.\t.\t.\tID=c;Is_circular=true'], '9 and 12'],
+])('refuses Is_circular=true rows that disagree on the landmark length (%s)', (_, rows, ends) => {
+  expect(attach(record(true), rows).refusal).toBe(`GFF3 landmark x has Is_circular=true rows ending at ${ends}, which disagree on its length.`);
+});
+
+it('refuses an Is_circular=true row that disagrees with ##sequence-region', () => {
+  const result = attach(record(true), ['##sequence-region x 1 14', 'x\t.\tregion\t1\t12\t.\t+\t.\tID=x;Is_circular=true']);
+  expect(result.refusal).toBe('GFF3 landmark x has an Is_circular=true row ending at 12, but its ##sequence-region gives 14 bases.');
+});
+
+it('reads an extended row on a circular record even when the landmark says Is_circular=false', () => {
+  // GFF3 1.26 defines only the true flag; CLC Genomics Workbench takes topology from the reference sequence.
+  const result = attach(record(true), ['x\t.\tregion\t1\t12\t.\t+\t.\tID=x;Is_circular=false', 'x\t.\tCDS\t10\t15\t.\t+\t0\tID=c']);
+  expect(result.refusal).toBeUndefined();
+  expect(extractCodingSequence(byId(result.next[0], 'c'), result.next[0].sequence, { isCircular: true }).codingSeq).toBe('ATGAAA');
 });

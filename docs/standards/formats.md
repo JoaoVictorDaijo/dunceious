@@ -199,7 +199,7 @@ EMBOSS documents gapped FASTA. Neither specifies a workspace-ID reconciliation a
 selection windows and residue-integrity checks are Unknown there.
 
 **Dunceious.** Partial. Local overlay checks equal, nonempty rows and ID sets
-(`src/app/logic/bioResponse.ts:325`), and repeated rows are refused after header IDs are resolved. Each row
+(`applyFastaResponse` in `src/app/logic/bioResponse.ts`), and repeated rows are refused after header IDs are resolved. Each row
 must equal its record's loaded residues once `-` is removed from both, ignoring case, or the
 overlay is refused with the offending IDs and the workspace unchanged; rows containing `.` are
 refused as an unsupported gap symbol (owner decision,
@@ -281,20 +281,39 @@ sequence-region bounds; it does not supply an alias-equivalence algorithm.
 the surveyed applications.
 
 **Dunceious.** Partial: attachment requires exactly one match, preferring the batch ID map
-before ID, name/accession and sanitized aliases (`src/app/logic/bioResponse.ts:194`). No assembly
+before ID, name/accession and sanitized aliases (`matchLandmark` in `src/app/logic/bioResponse.ts`). No assembly
 or residue verification is performed: [#250](https://github.com/JoaoVictorDaijo/dunceious/issues/250).
 A row of any type that starts at base 1 and carries `Is_circular=true` declares its landmark
-circular; GFF3 1.26 does not restrict the attribute to `region` rows, and Ensembl writes it on
-`chromosome` rows. Attachment refuses a circular declaration whose length differs from the matched
-record, and refuses a circular declaration or a wrapped feature on a linear record. When the file
-declares no circular landmark and the matched record is circular, attachment reads a row that ends
-past the record length as an origin crossing (LOC-6) and logs a notice naming the features. It
-refuses such a row when `##sequence-region` gives another length, or when the row covers more than
-one turn of the origin. The entire attachment is refused before any annotations or source details
-are applied.
+circular, and its end is the landmark length. GFF3 1.26 puts the flag on "the landmark feature"
+without restricting its type; JBrowse 2 reads it the same way (`plugins/gff3/src/originSpanning.ts`
+at `4fb3a16`, keeping the first such row). Attachment refuses `Is_circular=true` rows that disagree
+on the length, a row that disagrees with `##sequence-region`, a declared length that differs from
+the matched record, and a circular declaration or a wrapped feature on a linear record. The parser
+does not split rows against conflicting declarations.
+
+When the file declares no circular landmark and the matched record is circular, attachment reads a
+row that ends past the record length as an origin crossing (LOC-6) and logs a notice naming the
+features. A row may cover at most one turn: one that ends at its start plus the length covers the
+whole molecule and splits into both origin sides. Attachment refuses a row that starts past the
+end or covers more than one turn, on either path, and refuses such a row when `##sequence-region`
+gives another length or when the feature carries Dunceious ordering attributes
+(`insdc_written_order`, `insdc_remote`). A `gbkey=Src` region that does not span the record attaches
+as an ordinary feature and takes the same checks. `Is_circular=false` is read as no declaration:
+GFF3 1.26 defines only the true flag, JBrowse 2 counts only `true`, and CLC Genomics Workbench
+25.0.3 takes topology from the reference sequence. GenomeTools 1.6.7 (`gff3_in_stream.c`) refuses
+any other value; Dunceious follows the majority. The entire attachment is refused before any annotations or source details are
+applied.
+
+GFF3 1.26 allows coordinates beyond a `##sequence-region` range only when the landmark carries
+`Is_circular`. Reading extended rows on an undeclared landmark follows NCBI's
+["Origin-spanning features"](https://www.ncbi.nlm.nih.gov/datasets/docs/v2/reference-docs/file-formats/annotation-files/about-ncbi-gff3/#origin-spanning-features)
+examples, which show such rows with only `##sequence-region`, and CLC, which accepts them for a
+circular reference. GenomeTools 1.6.7 refuses them. NCBI's own files declare `Is_circular=true` on the `region` row.
+
 **Owner decision 2026-12-08** ([#332](https://github.com/JoaoVictorDaijo/dunceious/issues/332)):
-split undeclared extended rows on a circular record, accept `Is_circular=true` on any landmark row
-type, and refuse a circular declaration whose length differs from the record.
+split undeclared extended rows on a circular record, accept `Is_circular=true` on any base-1 row,
+refuse conflicting declarations and a declared length that differs from the record, and read
+`Is_circular=false` as no declaration.
 GFF3 export resolves `Parent` and `Derives_from` within the attachment's ID namespace on the
 record. An omitted or unresolved target is counted in the export report. For features without
 import provenance, an ID shared by multiple features remains ambiguous even if only one is exported.
@@ -369,9 +388,7 @@ unspecified. Dunceious groups by landmark and ID and uses this precedence.
    names the feature and states that file order was used.
 
 **Owner decision 2026-12-08** ([#332](https://github.com/JoaoVictorDaijo/dunceious/issues/332)):
-the precedence above (private attributes, then `part` ranks, then coordinate order, then file order
-with a notice), taken during [#331](https://github.com/JoaoVictorDaijo/dunceious/pull/331), is
-confirmed.
+the precedence above is confirmed.
 
 The phase stays with its row, including across a programmed frameshift overlap.
 The first row in evaluation order supplies `codon_start` from its strand-relative 5′ phase

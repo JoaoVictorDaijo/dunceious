@@ -358,7 +358,7 @@ it.each([
 });
 
 // NCBI's "Origin-spanning features" example carries only ##sequence-region, so the matched
-// circular record supplies the topology (#332). The oracle is GenBank's /translation.
+// circular record supplies the topology. The oracle is GenBank's /translation.
 it.each([
   { shape: 'a region row without Is_circular', edit: (row: string) => row.replace('Is_circular=true;', '') },
   { shape: 'only ##sequence-region', edit: (row: string) => (/\tregion\t/.test(row) ? '' : row) },
