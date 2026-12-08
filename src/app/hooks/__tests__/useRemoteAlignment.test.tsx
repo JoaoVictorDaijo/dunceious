@@ -53,12 +53,15 @@ function harness() {
   const apply = vi.fn(() => 3);
   const log = vi.fn();
   const hook = renderHook(({ loaded }) => useRemoteAlignment(loaded, apply, log, client), { initialProps: { loaded: records } });
+  function configure(email = 'a@b.org') {
+    act(() => { hook.result.current.open(); hook.result.current.setEmail(email); });
+  }
   async function start() {
-    act(() => { hook.result.current.open(); hook.result.current.setEmail('a@b.org'); });
+    configure();
     act(() => { void hook.result.current.submit(); void hook.result.current.submit(); });
     await waitFor(() => expect(client.status).toHaveBeenCalledOnce());
   }
-  return { ...hook, client, apply, log, start, reply, finish: () => reply(ok('FINISHED')) };
+  return { ...hook, client, apply, log, configure, start, reply, finish: () => reply(ok('FINISHED')) };
 }
 type Harness = ReturnType<typeof harness>;
 function unloadPrevented(): boolean {
@@ -100,7 +103,7 @@ describe('remote alignment React handoff', () => {
   it('names the job in the log when EBI accepts it just as the user cancels', async () => {
     const h = harness(); let accept!: (response: EbiResponse) => void;
     h.client.submit = vi.fn<EbiClient['submit']>(() => new Promise(resolve => { accept = resolve; }));
-    act(() => { h.result.current.open(); h.result.current.setEmail('a@b.org'); });
+    h.configure();
     act(() => { void h.result.current.submit(); });
     await act(async () => { accept(ok('job-7')); h.result.current.cancel(); });
     expect(h.log).toHaveBeenCalledWith('Remote alignment cancelled (a submitted job may keep running at EBI).');
@@ -147,7 +150,7 @@ describe('monitor controls and verified email', () => {
 it('reopens configuration when EBI rejects an email while minimized', async () => {
   const h = harness(); let rejectEmail!: (response: EbiResponse) => void;
   h.client.submit = vi.fn<EbiClient['submit']>(() => new Promise(resolve => { rejectEmail = resolve; }));
-  act(() => { h.result.current.open(); h.result.current.setEmail('a@missing.example'); });
+  h.configure('a@missing.example');
   act(() => { void h.result.current.submit(); });
   act(() => h.result.current.minimize());
   await act(async () => rejectEmail({ kind: 'rejected', status: 400, detail: 'Please enter a valid email address' }));
@@ -158,7 +161,7 @@ it('reopens configuration when EBI rejects an email while minimized', async () =
 it('refuses submission without consent, accepts after agreement, and checks revocation again', async () => {
   clearAlignConsent();
   const h = harness();
-  act(() => { h.result.current.open(); h.result.current.setEmail('a@b.org'); });
+  h.configure();
   await act(async () => h.result.current.submit());
   expect(h.client.submit).not.toHaveBeenCalled();
   expect(h.client.status).not.toHaveBeenCalled();
@@ -176,7 +179,7 @@ it('does not honour an agreement persisted by an earlier version', async () => {
   clearAlignConsent();
   window.localStorage.setItem('dunceious.alignConsent', JSON.stringify({ version: 1, acceptedAt: '2026-10-09T12:00:00.000Z' }));
   const h = harness();
-  act(() => { h.result.current.open(); h.result.current.setEmail('a@b.org'); });
+  h.configure();
   await act(async () => h.result.current.submit());
   expect(h.client.submit).not.toHaveBeenCalled();
   expect(h.result.current.isAlignmentLocked).toBe(false);
@@ -240,7 +243,7 @@ describe('unexpected errors during a job', () => {
   it('releases the job and shows the failure when logging it throws', async () => {
     const h = harness();
     h.log.mockImplementation((message: string) => { if (message.startsWith('Remote alignment failed')) throw new Error('activity log unavailable'); });
-    act(() => { h.result.current.open(); h.result.current.setEmail('a@b.org'); });
+    h.configure();
     let outcome!: Promise<unknown>;
     act(() => { outcome = h.result.current.submit().then(() => 'resolved', (error: unknown) => error); });
     await waitFor(() => expect(h.client.status).toHaveBeenCalledOnce());
