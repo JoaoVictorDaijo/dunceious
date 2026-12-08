@@ -89,7 +89,11 @@ it.each([
   expectInvalidWorkspace({ ...state, format: 2, records: [{ ...record, ...invalid }] });
 });
 
-it.each([{ selectionRange: { start: '0', end: 4 } }, { exportedAt: {} }])('rejects malformed optional project fields %j', invalid => {
+it.each([
+  { selectionRange: { start: '0', end: 4 } },
+  { exportedAt: {} },
+  { alignmentComparison: { referenceId: null, highlight: 'none', matchDots: 'yes' } },
+])('rejects malformed optional project fields %j', invalid => {
   expectInvalidWorkspace({ ...state, format: 2, ...invalid });
 });
 
@@ -258,6 +262,19 @@ it('refuses damaged residues and unequal alignment widths, and accepts valid ali
     { ...record, id: 'b', sequence: 'ACTTGT', alignedSequence: 'ACTTGT--' }] }))).toEqual({ ok: false,
     message: 'This project file contains an alignment whose rows have different lengths' });
   expect(roundTrip().ok).toBe(true);
+});
+
+it('keeps aligned rows alongside a record without alignment', () => {
+  const records = [
+    record,
+    { ...record, id: 'b', alignedSequence: 'AC--GT' },
+    { ...record, id: 'c', alignedSequence: undefined },
+  ];
+  const opened = roundTrip({ records });
+  if (!opened.ok) throw new Error(opened.message);
+  // The two saved six-column rows retain their literal gap placements. The third has no row.
+  expect(opened.project.records.map(({ id, alignedSequence }) => [id, alignedSequence]))
+    .toEqual([['local_1', 'A--CGT'], ['b', 'AC--GT'], ['c', undefined]]);
 });
 
 it('refuses an unsupported legacy single-base range in retained location text', () => {
