@@ -101,6 +101,20 @@ describe('hub session state', () => {
   });
 });
 
+it('advances the reveal revision only for a changed key that requests reveal', () => {
+  const { result } = renderHook(useHubState);
+  const initialRevision = result.current.currentSectionRevealRevision;
+
+  act(() => result.current.setCurrentSectionKey('first', false));
+  expect(result.current.currentSectionKey).toBe('first');
+  expect(result.current.currentSectionRevealRevision).toBe(initialRevision);
+  act(() => result.current.setCurrentSectionKey('second', true));
+  expect(result.current.currentSectionKey).toBe('second');
+  expect(result.current.currentSectionRevealRevision).toBe(initialRevision + 1);
+  act(() => result.current.setCurrentSectionKey('second', true));
+  expect(result.current.currentSectionRevealRevision).toBe(initialRevision + 1);
+});
+
 it('resets workspace-dependent state while keeping grouping, sort and density preferences', () => {
   const { result } = renderHook(useHubState);
   act(() => {
