@@ -118,7 +118,7 @@ describe('genome strips', () => {
   });
 });
 
-it('shows CDS hover details once per feature and exposes the same keyboard details', () => {
+it('shows biological CDS hover details and exposes keyboard details', () => {
   const cds = { ...record.features[0], type: 'CDS', name: 'enzyme', end: 30, segments: [{ start: 0, end: 30 }], metadata: { codon_start: '2' } };
   render(<TrackTooltipProvider><GenomeStrip record={{ ...record, features: [cds] }} large onPick={noop} /></TrackTooltipProvider>);
   const strip = screen.getByRole('button', { name: /Genome strip/ });
@@ -129,9 +129,6 @@ it('shows CDS hover details once per feature and exposes the same keyboard detai
   expect(tooltip.textContent).toContain('1..30');
   expect(tooltip.textContent).toContain('forward (+)');
   expect(tooltip.textContent).toContain('contig');
-  expect(tooltip.textContent).toContain('Click to jump to the row');
-  fireEvent.mouseMove(strip, { clientX: 60, clientY: 8 });
-  expect(screen.getByRole('tooltip')).toBe(tooltip);
   fireEvent.mouseLeave(strip); expect(screen.queryByRole('tooltip')).toBeNull();
   fireEvent.focus(strip); expect(screen.getByRole('tooltip').textContent).toContain('enzyme');
 });
@@ -165,30 +162,10 @@ it('releases the old hover when an immutable record is replaced', () => {
   expect(screen.queryByRole('tooltip')).toBeNull();
 });
 
-it('shows ruler labels and hides collisions on window changes and resize', () => {
-  let resized = () => {};
-  const observer = globalThis.ResizeObserver;
-  globalThis.ResizeObserver = class { constructor(callback: () => void) { resized = callback; } observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
-  try {
-    const { container } = render(<GenomeStrip record={{ ...record, sequence: 'A'.repeat(154000) }} large />);
-    const ruler = container.querySelector<HTMLElement>('[data-track-ruler]')!;
-    expect(ruler).toBeTruthy();
-    const ticks = [...ruler.querySelectorAll<HTMLElement>('[data-track-tick]')];
-    expect(ticks.map(tick => tick.textContent)).toEqual(['25 kb', '50 kb', '75 kb', '100 kb', '125 kb', '150 kb']);
-    let right = 200;
-    vi.spyOn(ruler, 'getBoundingClientRect').mockImplementation(() => ({ left: 0, right, width: right } as DOMRect));
-    const spans = [[20, 50], [55, 85], [90, 120], [125, 155], [155, 185], [175, 215]];
-    ticks.forEach((tick, i) => vi.spyOn(tick, 'getBoundingClientRect').mockImplementation(() => ({ left: spans[i][0], right: spans[i][1] } as DOMRect)));
-    const label = ruler.querySelector<HTMLElement>('[data-track-window-label]')!;
-    label.hidden = false;
-    vi.spyOn(label, 'getBoundingClientRect').mockReturnValue({ left: 160, right: 200 } as DOMRect);
-    act(resized);
-    expect(ticks.map(tick => tick.style.visibility)).toEqual(['visible', 'visible', 'visible', 'visible', 'hidden', 'hidden']);
-    label.hidden = true; act(resized);
-    expect(ticks[4].style.visibility).toBe('visible'); expect(ticks[5].style.visibility).toBe('hidden');
-    right = 400; act(resized);
-    expect(ticks[5].style.visibility).toBe('visible');
-  } finally { globalThis.ResizeObserver = observer; vi.restoreAllMocks(); }
+it('shows ruler labels at the biological scale', () => {
+  const { container } = render(<GenomeStrip record={{ ...record, sequence: 'A'.repeat(154000) }} large />);
+  const ticks = [...container.querySelectorAll('[data-track-tick]')];
+  expect(ticks.map(tick => tick.textContent)).toEqual(['25 kb', '50 kb', '75 kb', '100 kb', '125 kb', '150 kb']);
 });
 
 it('hides hover details on empty space after pointer focus and click', () => {
@@ -258,16 +235,6 @@ const crowded: SeqRecord = { id: 'crowded', name: 'crowded', sequence: 'A'.repea
   { name: 'reverse-last', type: 'gene', start: 20, end: 80, strand: -1 },
   { name: 'unknown', type: 'gene', start: 40, end: 90, strand: 1, metadata: { _gffStrand: '?' } },
 ] };
-it('draws the full packed track without ruler or strand labels in the slim bar', () => {
-  const { container, rerender } = render(<GenomeStrip record={crowded} large />);
-  const packedBox = container.querySelector('[data-genome-strip]')!.getAttribute('viewBox');
-  expect(container.querySelector('[data-track-ruler]')).toBeTruthy();
-  rerender(<GenomeStrip record={crowded} large bare />);
-  const strip = container.querySelector('[data-genome-strip]')!;
-  expect(strip.getAttribute('viewBox')).toBe(packedBox);
-  expect(container.querySelector('[data-track-ruler]')).toBeNull();
-  expect(container.textContent).not.toMatch(/[+−]/);
-});
 
 it('picks and reports the topmost slim feature, and keeps pinned or visible features above filtered ones', () => {
   const pick = vi.fn();

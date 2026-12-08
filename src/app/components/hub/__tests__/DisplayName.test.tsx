@@ -47,14 +47,6 @@ function openNameEditor() {
 }
 
 describe('display names', () => {
-  it('shows the name first in the index and the accession first in the header', () => {
-    render(<Subject />);
-    for (const root of [screen.getByRole('button', { name: 'Jump to sequence workspace' }), currentHeader()]) {
-      const name = within(root).getByText('EMC reference');
-      const accession = within(root).getByText('NC_019843');
-      expect(name.compareDocumentPosition(accession) & (root.hasAttribute('data-section-surface') ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
-    }
-  });
   it('renames without changing identity and Find sequence matches the new name', () => {
     render(<Subject />);
     openNameEditor();

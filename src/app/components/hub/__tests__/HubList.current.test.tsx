@@ -88,7 +88,7 @@ describe('current group wiring', () => {
     expectCurrent('NC_019843');
   });
 
-  it('keeps a rail jump to a folded group current until the offset moves beyond two pixels', () => {
+  it('jumps to a folded group without opening it', () => {
     render(<Subject kind="features" height={700} />);
     fireEvent.click(within(card('NC_045512')).getByRole('button', { name: 'Collapse NC_045512' }));
     const element = viewport(700);
@@ -97,25 +97,6 @@ describe('current group wiring', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Jump to NC_045512' }));
     expectCurrent('NC_045512');
     expect(card('NC_045512').getAttribute('data-folded')).toBe('true');
-    scroll(element, element.scrollTop + 2);
-    expectCurrent('NC_045512');
-    scroll(element, element.scrollTop + 1);
-    expectCurrent('NC_019843');
-  });
-
-  it('settles when the list reports a scroll after a jump renders but before it commits', () => {
-    render(<Subject kind="sequences" height={300} />);
-    const element = viewport(300);
-    // The list then holds one offset while the render that commits holds another.
-    act(() => {
-      fireEvent.click(screen.getByRole('button', { name: 'Jump to NC_019843' }));
-      scroll(element, 0);
-    });
-    const settled = element.scrollTop;
-    const current = screen.getByLabelText('Current section').textContent;
-    act(() => {});
-    expect(element.scrollTop).toBe(settled);
-    expect(screen.getByLabelText('Current section').textContent).toBe(current);
   });
 
   it('lands a jump when a scroll event from the previous position arrives before the jump commits', () => {

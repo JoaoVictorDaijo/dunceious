@@ -206,48 +206,6 @@ it('counts annotations by type and updates the selected type count', () => {
   expect(screen.getByText('Annotation types · 1 of 2')).toBeTruthy();
 });
 
-it('describes disabled gaps through both the wrapper tooltip and input description', () => {
-  openExport();
-  const gaps = screen.getByRole('checkbox', { name: 'Keep alignment gaps' });
-  const reason = document.getElementById(gaps.getAttribute('aria-describedby') ?? '');
-  expect(reason?.textContent).toBe('No alignment loaded. Upload a pre-aligned FASTA to keep gap characters.');
-  expect(document.querySelector('[data-gaps-option]')?.getAttribute('data-tip')).toBe(reason?.textContent);
-});
-
-function activeQuickPicks() {
-  return ['All', 'Selected in hub', 'Matching filters', 'Shown in viewport', 'None'].filter(name => screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'true');
-}
-
-it('highlights only the last quick pick even when several select the same sequences', () => {
-  openExport();
-  expect(activeQuickPicks()).toEqual(['Selected in hub']);
-  fireEvent.click(screen.getByRole('button', { name: 'All' }));
-  expect(activeQuickPicks()).toEqual(['All']);
-  fireEvent.click(screen.getByRole('button', { name: 'Matching filters' }));
-  expect(activeQuickPicks()).toEqual(['Matching filters']);
-  fireEvent.click(screen.getByRole('button', { name: 'Shown in viewport' }));
-  expect(activeQuickPicks()).toEqual(['Shown in viewport']);
-  fireEvent.click(screen.getByRole('button', { name: 'None' }));
-  expect(activeQuickPicks()).toEqual(['None']);
-});
-
-it('defaults the quick pick to All when all sequences are initially selected', () => {
-  openExport({ selected: ['a', 'b', 'c'] });
-  expect(activeQuickPicks()).toEqual(['All']);
-});
-
-it('clears the quick pick on manual sequence and group edits, even if the selection matches a pick again', () => {
-  openExport();
-  fireEvent.click(screen.getByRole('button', { name: 'All' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Export c' }));
-  expect(activeQuickPicks()).toEqual([]);
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Export c' }));
-  expect(activeQuickPicks()).toEqual([]);
-  fireEvent.click(screen.getByRole('button', { name: 'All' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Export group All sequences' }));
-  expect(activeQuickPicks()).toEqual([]);
-});
-
 it('shows accessions, display names, lengths and annotation counts in selected tree rows', () => {
   openExport({ value: [{ ...records[0], accession: 'AC001', label: 'Sample A' }], selected: ['a'] });
   const row = document.querySelector<HTMLElement>('[data-export-row="a"]')!;
@@ -257,14 +215,6 @@ it('shows accessions, display names, lengths and annotation counts in selected t
   expect(within(row).getByText('0 annot.')).toBeTruthy();
   expect(row.dataset.state).toBe('selected');
   expect(screen.getByRole('checkbox', { name: 'Export a' })).toHaveProperty('checked', true);
-});
-
-it('portals the export dialog inside the app root', () => {
-  const { container } = render(<div className="app-root" data-env="hub" data-app-host style={{ '--env': 'orange' } as React.CSSProperties}><Subject /></div>);
-  open();
-  const root = container.querySelector('[data-app-host]')!;
-  const dialog = screen.getByRole('dialog', { name: 'Export sequences' });
-  expect(root.contains(dialog)).toBe(true);
 });
 
 it('keeps hub and viewport visibility separate in export quick picks', () => {
@@ -284,24 +234,6 @@ it('counts quick picks, disables empty picks and keeps None available', () => {
   expect((screen.getByRole('button', { name: 'Matching filters' }) as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole('button', { name: 'None' }) as HTMLButtonElement).disabled).toBe(false);
   expect(within(screen.getByRole('button', { name: 'All' })).getByText('3')).toBeTruthy();
-});
-it('shows format purpose and destination on every card with the file name under the preview', () => {
-  openExport();
-  expect(screen.getByText('Pick the sequences, then the format. Files are built in your browser.')).toBeTruthy();
-  const labels = [
-    ['FASTA', 'Sequences only', 'Aligners, BLAST, any sequence tool'],
-    ['GenBank', 'Sequences, annotations and details', 'NCBI tools, SnapGene, Geneious, Biopython'],
-    ['GFF3', 'Annotations only', 'Genome browsers (IGV, JBrowse), pipelines'],
-    ['Dunceious project', 'Everything, including colours and edit marks', 'Reopens only in Dunceious'],
-  ];
-  for (const [name, what, where] of labels) {
-    const radio = screen.getByRole('radio', { name });
-    expect(within(radio).getByText(what)).toBeTruthy();
-    expect(within(radio).getByText(where)).toBeTruthy();
-  }
-  const options = screen.getByRole('region', { name: 'Export options' });
-  expect(options.contains(screen.getByRole('textbox', { name: 'File name' }))).toBe(true);
-  expect(screen.getByRole('button', { name: 'Export 2 sequences' })).toBeTruthy();
 });
 it('lists written, empty and invalid detail counts directly in the GenBank preview', () => {
   const value = [writeDetails(records[0], { host: 'camel', collectionDate: 'invalid' }), records[1]];

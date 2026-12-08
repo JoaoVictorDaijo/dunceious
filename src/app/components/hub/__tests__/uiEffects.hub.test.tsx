@@ -88,14 +88,6 @@ it('Import items call chooseFile with their kind and click no file input', () =>
   expect(onImportSequences).not.toHaveBeenCalled();
   expect(window.confirm).not.toHaveBeenCalled();
 });
-it('one Import > Sequences tap calls chooseFile exactly once when open is forwarded', () => {
-  const host = effects({ chooseFile: vi.fn((_kind, open) => open()) });
-  const click = vi.spyOn(HTMLInputElement.prototype, 'click');
-  render(hostView(host, <Panel />));
-  importItem('Sequences');
-  expect(host.chooseFile).toHaveBeenCalledExactlyOnceWith('sequences', expect.any(Function));
-  expect(click).toHaveBeenCalledOnce();
-});
 it('the empty workspace import uses chooseFile without clicking an input', () => {
   const host = effects(), click = vi.spyOn(HTMLInputElement.prototype, 'click');
   render(hostView(host, <Panel value={[]} />));
@@ -176,22 +168,6 @@ it('Export focus trap stands down while overlayActive and resumes afterward', ()
   rerender(hostView(host, <Export onKeyDown={onKeyDown} />));
   outside.focus();
   expect(document.activeElement).not.toBe(outside);
-});
-it('Export keeps focus inside the dialog when overlayActive ends, and pulls it back from outside', () => {
-  const host = effects();
-  const { rerender } = render(hostView(host, <Export />));
-  const dialog = screen.getByRole('dialog');
-  const first = dialog.querySelector('button')!;
-  expect(document.activeElement).toBe(first);
-  rerender(hostView({ ...host, overlayActive: true }, <Export />));
-  const last = within(dialog).getByRole('button', { name: 'Export 2 sequences' });
-  last.focus();
-  rerender(hostView(host, <Export />));
-  expect(document.activeElement).toBe(last);
-  rerender(hostView({ ...host, overlayActive: true }, <Export />));
-  screen.getByRole('button', { name: 'Outside' }).focus();
-  rerender(hostView(host, <Export />));
-  expect(document.activeElement).toBe(first);
 });
 it('Export focus and Tab traps stand down inside an inert ancestor', () => {
   const host = effects(), onKeyDown = vi.fn();

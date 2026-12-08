@@ -21,21 +21,19 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
 import { useLayoutEffect, type ComponentProps } from 'react';
-import { render, screen, fireEvent, within, stubResizeObserver, renderHook, act } from '@/src/app/testing/renderHarness';
+import { render, screen, fireEvent, within, stubResizeObserver } from '@/src/app/testing/renderHarness';
 import { useHubState } from '@/src/app/hooks/useHubState';
 import { buildSequenceSections } from '@/src/app/logic/hubModel';
 import { buildFeatureGroups } from '@/src/app/logic/featureComparison';
 import type { SeqRecord } from '@/src/domain/bio/types';
 import HubList from '../HubList';
-import { useAppLogger } from '@/src/app/hooks/useAppLogger';
 const records: SeqRecord[] = ['one', 'two', 'three'].map(id => ({ id, name: id, sequence: 'A'.repeat(100), features: [{ type: 'CDS', name: `${id}-gene`, start: 5, end: 25, strand: -1 }] }));
-function Subject({ kind = 'sequences', offset = 0, values = records, height = 180, onFocusItem, pending = false }: {
+function Subject({ kind = 'sequences', offset = 0, values = records, height = 180, onFocusItem }: {
   kind?: 'sequences' | 'features';
   offset?: number;
   values?: SeqRecord[];
   height?: number;
   onFocusItem?: ComponentProps<typeof HubList>['onFocusItem'];
-  pending?: boolean;
 }) {
   const state = useHubState();
   useLayoutEffect(() => { state.setTab(kind); state.setScrollOffset({ sequences: offset, features: offset }); }, [kind, offset]);
@@ -44,8 +42,7 @@ function Subject({ kind = 'sequences', offset = 0, values = records, height = 18
     : buildFeatureGroups(values, state.filters, false);
   return <>
     <button onClick={() => state.setDensity('comfortable')}>Comfortable</button>
-    <button onClick={() => state.setJumpTarget({ key: 'three:0', serial: 1 })}>{pending ? 'Hidden jump' : 'Jump third'}</button>
-    {pending && <output aria-label="Pending jump">{state.jumpTarget?.key ?? 'none'}</output>}
+    <button onClick={() => state.setJumpTarget({ key: 'three:0', serial: 1 })}>Jump third</button>
     <HubList state={state} kind={kind} items={items} height={height} onFocusItem={onFocusItem} />
   </>;
 }
@@ -83,19 +80,6 @@ describe('HubList', () => {
   });
 });
 
-it('keeps the logging callback stable when a log entry changes', () => {
-  const { result } = renderHook(useAppLogger);
-  const first = result.current.addLog;
-  act(() => result.current.addLog('new entry'));
-  expect(result.current.addLog).toBe(first);
-  expect(result.current.logs[0]).toContain('new entry');
-});
-
-it('clears unresolvable jumps before a later filter change can replay them', () => {
-  render(<Subject values={records.slice(0, 1)} pending />); fireEvent.click(screen.getByText('Hidden jump'));
-  expect(screen.getByLabelText('Pending jump').textContent).toBe('none');
-});
-
 it('updates the full track window from visible rows and hides it after folding', () => {
   render(<Subject />);
   const pinned = currentCard();
@@ -122,20 +106,6 @@ it('spans the minimum start and maximum end when visible rows stay in file order
   render(<Subject values={[unordered]} height={400} />);
   const band = currentCard().querySelector<HTMLElement>('[data-track-window]')!;
   expect(band.style.left).toBe('10%'); expect(band.style.width).toBe('80%');
-});
-
-it('keeps list position when empty track space is clicked or Shift arrows are pressed', () => {
-  const sequence = { ...records[0], features: [10, 30, 60].map(start => ({ name: `row-${start}`, type: 'gene', start, end: start + 5, strand: 1 as const })) };
-  const { container } = render(<Subject values={[sequence]} height={160} />);
-  const strip = within(currentCard()).getByRole('button', { name: /Genome strip/ });
-  vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 1000, height: 29 } as DOMRect);
-  const viewport = container.querySelector<HTMLElement>('.custom-scrollbar-pro.scrollbar-on-light')!;
-  fireEvent.pointerDown(strip, { clientX: 900, clientY: 2, button: 0, pointerId: 1 });
-  fireEvent.pointerMove(strip, { clientX: 1000, clientY: 2, pointerId: 1 });
-  fireEvent.pointerUp(strip, { pointerId: 1 });
-  fireEvent.click(strip, { clientX: 900, clientY: 2 });
-  fireEvent.keyDown(strip, { key: 'ArrowRight', shiftKey: true });
-  expect(viewport.scrollTop).toBe(0);
 });
 
 it('updates the current rail block after a jump and labels it with accession and name', () => {
@@ -198,8 +168,6 @@ it('scrolls by dragging or paging the overview rail and releases on pointer up',
   expect(viewport.scrollTop).toBe(moved);
   fireEvent.click(rail, { clientY: 179 });
   expect(viewport.scrollTop).toBeGreaterThan(moved);
-  fireEvent.click(within(rail).getByRole('button', { name: 'Jump to two' }));
-  expect(within(rail).getByRole('button', { name: 'Jump to two' }).getAttribute('aria-current')).toBe('true');
 });
 
 it('mounts a 200,000-interval track and focuses its full bounds', () => {

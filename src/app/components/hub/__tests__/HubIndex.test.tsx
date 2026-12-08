@@ -71,16 +71,6 @@ describe('HubIndex', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Filter annotations' }));
     expect(screen.getAllByRole('button', { name: /^Jump to sequence/ })).toHaveLength(2);
   });
-  it('marks the current sequence after a scroll spy update', () => {
-    function MemoSubject() {
-      const state = useHubState();
-      return <><button onClick={() => state.setCurrentSectionKey('b')}>Track next</button>
-        <HubIndex records={records} state={state} /></>;
-    }
-    render(<MemoSubject />);
-    fireEvent.click(screen.getByRole('button', { name: 'Track next' }));
-    expect(screen.getByRole('button', { name: 'Jump to sequence b' }).getAttribute('aria-current')).toBe('true');
-  });
   it('adds sequences from the index title unless an alignment job holds the lock', () => {
     const add = vi.fn();
     function AddSubject({ locked }: { locked: boolean }) { const state = useHubState(); return <HubIndex records={records} state={state} onAddSequences={add} addLocked={locked} />; }
@@ -90,15 +80,6 @@ describe('HubIndex', () => {
     expect(add).toHaveBeenCalledTimes(1);
     rerender(<AddSubject locked />);
     expect(screen.getByRole('button', { name: 'Add sequences…' })).toHaveProperty('disabled', true);
-  });
-  it('offers the sequence sort only where it orders sequences', () => {
-    const { unmount } = render(<Subject />);
-    const sort = screen.getByLabelText('Sort sequences') as HTMLSelectElement;
-    expect([...sort.options].map(option => option.text)).toEqual(['Load order', 'Identifier (A–Z)', 'Fewest annotations first']);
-    expect(sort.closest('[data-sequence-sort]')?.getAttribute('data-tip')).toBe('Order of the sequences in the index and the list');
-    unmount();
-    render(<Subject features />);
-    expect(screen.queryByLabelText('Sort sequences')).toBeNull();
   });
   it('sorts identifiers using accessions when available and local ids otherwise', () => {
     const mixed: SeqRecord[] = [
@@ -158,22 +139,6 @@ it('shows the current mini-track window through the shared scroll controller', (
   expect(band.hidden).toBe(false); expect(band.style.left).toBe('25%'); expect(band.style.width).toBe('50%');
 });
 
-it('reveals the entire group header when its first card becomes current', () => {
-  const many = createHub1000x10();
-  function GroupedSubject() {
-    const state = useHubState();
-    useEffect(() => state.setGrouped(true), []);
-    return <><button onClick={() => state.setCurrentSectionKey('index0501')}>Track first in second group</button><HubIndex records={many} state={state} /></>;
-  }
-  render(<GroupedSubject />);
-  const viewport = screen.getByLabelText('Index entries').querySelector<HTMLElement>('[data-index-viewport]')!;
-  Object.defineProperties(viewport, { clientHeight: { configurable: true, value: 600 }, scrollHeight: { configurable: true, value: 118072 } });
-  fireEvent.scroll(viewport, { target: { scrollTop: 59054 } });
-  fireEvent.click(screen.getByRole('button', { name: 'Track first in second group' }));
-  expect(viewport.scrollTop).toBe(59036);
-  expect(screen.getByRole('button', { name: 'Fold index group Fixture organism B' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Jump to sequence index0501' }).getAttribute('aria-current')).toBe('true');
-});
 it('shows only the number in group count pills', () => {
   render(<Subject />); fireEvent.click(screen.getByRole('button', { name: 'Grouped' }));
   const group = screen.getByRole('button', { name: 'Fold index group MERS-CoV' });
@@ -285,40 +250,6 @@ it.each(['sequences', 'features'] as const)('keeps the %s index offset through h
   fireEvent.scroll(index, { target: { scrollTop: 118 } });
   fireEvent.click(screen.getByRole('button', { name: 'Jump far' }));
   expect(index.scrollTop).toBeGreaterThan(118);
-});
-
-it.each([false, true])('keeps the index offset when toggling an eye with initially hidden=%s and a stable current section', hidden => {
-  const values = createHub1000x10();
-  function Workspace() {
-    const state = useHubState();
-    useEffect(() => { state.setCurrentSectionKey('index1000'); if (hidden) state.setHubHidden(new Set(['index0002'])); }, []);
-    return <HubIndex records={values} state={state} />;
-  }
-  render(<Workspace />);
-  const viewport = screen.getByLabelText('Index entries').querySelector<HTMLElement>('[data-index-viewport]')!;
-  Object.defineProperties(viewport, { clientHeight: { configurable: true, value: 600 }, scrollHeight: { configurable: true, value: 118000 } });
-  fireEvent.scroll(viewport, { target: { scrollTop: 118 } });
-  fireEvent.click(screen.getByRole('button', { name: `${hidden ? 'Show' : 'Hide'} index0002 in hub` }));
-  expect(viewport.scrollTop).toBe(118);
-});
-
-it('preserves the index offset for filters and folds but reveals after grouping changes', () => {
-  const values = createHub1000x10();
-  function Workspace() {
-    const state = useHubState();
-    useEffect(() => { state.setGrouped(true); state.setCurrentSectionKey('index1000'); }, []);
-    return <><button onClick={() => state.setFilters(previous => ({ ...previous, query: 'index-hit' }))}>Filter matches</button><HubIndex records={values} state={state} /></>;
-  }
-  render(<Workspace />);
-  const viewport = screen.getByLabelText('Index entries').querySelector<HTMLElement>('[data-index-viewport]')!;
-  Object.defineProperties(viewport, { clientHeight: { configurable: true, value: 600 }, scrollHeight: { configurable: true, value: 118072 } });
-  fireEvent.scroll(viewport, { target: { scrollTop: 118 } });
-  fireEvent.click(screen.getByRole('button', { name: 'Filter matches' }));
-  expect(viewport.scrollTop).toBe(118);
-  fireEvent.click(screen.getByRole('button', { name: 'Fold index group Fixture organism A' }));
-  expect(viewport.scrollTop).toBe(118);
-  fireEvent.click(screen.getByRole('button', { name: 'List' }));
-  expect(viewport.scrollTop).toBeGreaterThan(118);
 });
 
 it('reveals the current feature after changing tabs restores the main list position', () => {

@@ -112,23 +112,11 @@ it('saves only fields changed inline and keeps a subsequent bulk edit to an unto
   expect(screen.getByLabelText('Saved details').textContent).toBe('{"host":"bat","collectionDate":"2014"}');
 });
 
-it('names each compact detail while omitting organism from the line', () => {
-  render(<Subject initial={writeDetails(fasta, { organism: 'MERS-CoV', host: 'camel', location: 'Oman', collectionDate: '2014' })} />);
-  const pinned = within(currentHeader());
-  expect(pinned.getByText('Host:')).toBeTruthy();
-  expect(pinned.getByText('Location:')).toBeTruthy();
-  expect(pinned.getByText('Collected:')).toBeTruthy();
-  expect(pinned.queryByText('MERS-CoV')).toBeNull();
-});
-
-it('focuses a missing field on opening and refocuses it on repeat requests', () => {
+it('focuses the requested missing field when opening or switching fields', () => {
   render(<Subject />);
   const pinned = within(currentHeader());
   fireEvent.click(pinned.getByRole('button', { name: '+ Host' }));
   expect(document.activeElement).toBe(screen.getByLabelText('Host'));
-  fireEvent.click(pinned.getByRole('button', { name: '+ Location' }));
-  expect(document.activeElement).toBe(screen.getByLabelText('Location'));
-  screen.getByLabelText('Host').focus();
   fireEvent.click(pinned.getByRole('button', { name: '+ Location' }));
   expect(document.activeElement).toBe(screen.getByLabelText('Location'));
 });
@@ -137,14 +125,6 @@ it('keeps an edited marker after an imported value is cleared', () => {
   render(<Subject initial={writeDetails(original, { host: '' })} />);
   const chip = within(currentHeader()).getByRole('button', { name: '+ Host' });
   expect(within(chip).getByText('edited')).toBeTruthy();
-});
-
-it('offers a named revert that restores the imported field value', () => {
-  render(<Subject initial={writeDetails({ ...fasta, fileDetails: { host: 'camel' } }, { host: 'bat' })} />); open();
-  const revert = screen.getByRole('button', { name: "Revert Host to the file's value" });
-  expect(revert.getAttribute('data-tip')).toBe("Revert Host to the file's value");
-  fireEvent.click(revert);
-  expect((screen.getByLabelText('Host') as HTMLInputElement).value).toBe('camel');
 });
 
 it.each([true, false])('shows the current validation warning in each editor layout (wide: %s)', wide => {

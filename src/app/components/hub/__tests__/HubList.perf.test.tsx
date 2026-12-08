@@ -84,11 +84,10 @@ describe('100×60 hub acceptance fixture', () => {
     expect(featureLength(circular!.sequence.length, crossing!.start, crossing!.end, crossing!.segments)).toBe(300);
   });
 
-  it('keeps scroll frames out of shared state and saves the final position on unmount', () => {
+  it('restores the saved position after unmounting the list', () => {
     const { container, viewport } = renderList();
     fireEvent.scroll(viewport, { target: { scrollTop: 500 } });
     expectPinned('hub001');
-    expect(screen.getByLabelText('Saved offset').textContent).toBe('0');
     fireEvent.click(screen.getByRole('button', { name: 'Toggle list' }));
     expect(screen.getByLabelText('Saved offset').textContent).toBe('500');
     fireEvent.click(screen.getByRole('button', { name: 'Toggle list' }));

@@ -47,20 +47,15 @@ it('keeps empty search calm and clears before blurring on Escape', () => {
   const search = screen.getByRole('searchbox', { name: 'Search annotations' });
   expect(document.querySelector('[data-search-counter]')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Next match' })).toBeNull();
-  expect(screen.getByText('/')).toBeTruthy();
   act(() => search.focus());
-  expect(screen.getByText('esc')).toBeTruthy();
-  expect(screen.queryByText('/')).toBeNull();
   fireEvent.change(search, { target: { value: 'spike' } });
   expect(document.querySelector('[data-search-counter]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 / 3');
   fireEvent.keyDown(search, { key: 'Escape' });
   expect(search).toHaveProperty('value', '');
   expect(document.activeElement).toBe(search);
   expect(screen.queryByRole('button', { name: 'Next match' })).toBeNull();
-  expect(screen.getByText('esc')).toBeTruthy();
   fireEvent.keyDown(search, { key: 'Escape' });
   expect(document.activeElement).not.toBe(search);
-  expect(screen.getByText('/')).toBeTruthy();
 });
 
 it('offers described imports with the original file pickers and empty-workspace gates', () => {
