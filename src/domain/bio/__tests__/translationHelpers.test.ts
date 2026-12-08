@@ -18,14 +18,6 @@
  * along with Dunceious.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/**
- * Unit tests for the translation helper functions in `@/src/domain/bio/sequence`:
- *   - extractCodingSequence  (multi-segment, circular wrap-around, strand handling)
- *   - detectEarlyStop        (early vs terminal stop codon)
- *   - translateFeature       (prefer stored /translation over recomputation)
- *   - isFeatureBroken        (DNA determines broken detection)
- */
-
 import { describe, it, expect } from 'vitest';
 import {
   extractCodingSequence,
@@ -35,40 +27,32 @@ import {
   isFeatureBroken,
 } from '../sequence';
 
-// ---------------------------------------------------------------------------
-// extractCodingSequence
-// ---------------------------------------------------------------------------
+type CodingSequenceCase = [
+  name: string,
+  feature: Parameters<typeof extractCodingSequence>[0],
+  sequence: string,
+  expectedSequence: string,
+  expectedIndices: number[],
+];
 
 describe('extractCodingSequence – forward strand', () => {
   const seq = 'ATGCCCGAGTAGAAA'; // ATG=M, CCC=P, GAG=E, TAG=*, AAA=K
 
-  it('extracts a simple linear feature', () => {
-    const { codingSeq, alignedIndices } = extractCodingSequence(
+  it.each<CodingSequenceCase>([
+    ['extracts a simple linear feature',
       { strand: 1, start: 0, end: 9 },
-      seq
-    );
-    expect(codingSeq).toBe('ATGCCCGAG');
-    expect(alignedIndices).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
-  });
-
-  it('extracts a multi-segment (join) feature and concatenates segments in order', () => {
+      seq, 'ATGCCCGAG', [0, 1, 2, 3, 4, 5, 6, 7, 8]],
     // join(0..3, 6..9) → ATG + GAG = ATGGAG
-    const { codingSeq, alignedIndices } = extractCodingSequence(
+    ['extracts a multi-segment (join) feature and concatenates segments in order',
       { strand: 1, start: 0, end: 9, segments: [{ start: 0, end: 3 }, { start: 6, end: 9 }] },
-      seq
-    );
-    expect(codingSeq).toBe('ATGGAG');
-    expect(alignedIndices).toEqual([0, 1, 2, 6, 7, 8]);
-  });
-
-  it('skips gap characters ("-") from an aligned sequence', () => {
-    const alignedSeq = 'ATG---CCCGAG';
-    const { codingSeq, alignedIndices } = extractCodingSequence(
+      seq, 'ATGGAG', [0, 1, 2, 6, 7, 8]],
+    ['skips gap characters ("-") from an aligned sequence',
       { strand: 1, start: 0, end: 12 },
-      alignedSeq
-    );
-    expect(codingSeq).toBe('ATGCCCGAG');
-    expect(alignedIndices).toEqual([0, 1, 2, 6, 7, 8, 9, 10, 11]);
+      'ATG---CCCGAG', 'ATGCCCGAG', [0, 1, 2, 6, 7, 8, 9, 10, 11]],
+  ])('%s', (_name, feature, sequence, expectedSequence, expectedIndices) => {
+    const { codingSeq, alignedIndices } = extractCodingSequence(feature, sequence);
+    expect(codingSeq).toBe(expectedSequence);
+    expect(alignedIndices).toEqual(expectedIndices);
   });
 });
 
@@ -149,23 +133,24 @@ describe('extractCodingSequence – circular wrap-around (start > end)', () => {
   // Genomic positions 8,9 → 'AG', then positions 0,1,2 → 'CCC'  → 'AGCCC'
   const genome = 'CCCATGAAAG'; // length 10
 
-  it('wraps around origin using explicit segments', () => {
-    const { codingSeq, alignedIndices } = extractCodingSequence(
+  it.each<CodingSequenceCase>([
+    ['wraps around origin using explicit segments',
       { strand: 1, start: 8, end: 3, segments: [{ start: 8, end: 10 }, { start: 0, end: 3 }] },
-      genome
-    );
-    expect(codingSeq).toBe('AGCCC');
-    expect(alignedIndices).toEqual([8, 9, 0, 1, 2]);
-  });
-
-  it('wraps around origin without explicit segments when start > end', () => {
-    const { codingSeq, alignedIndices } = extractCodingSequence(
-      { strand: 1, start: 8, end: 3 },
-      genome
-    );
+      genome, 'AGCCC', [8, 9, 0, 1, 2]],
     // positions 8,9 → 'AG', then 0,1,2 → 'CCC'
-    expect(codingSeq).toBe('AGCCC');
-    expect(alignedIndices).toEqual([8, 9, 0, 1, 2]);
+    ['wraps around origin without explicit segments when start > end',
+      { strand: 1, start: 8, end: 3 },
+      genome, 'AGCCC', [8, 9, 0, 1, 2]],
+    ['omits the empty leading part when start == seqLength',
+      { strand: 1, start: 10, end: 3 },
+      genome, 'CCC', [0, 1, 2]],
+    ['omits the empty trailing part when end == 0',
+      { strand: 1, start: 8, end: 0 },
+      genome, 'AG', [8, 9]],
+  ])('%s', (_name, feature, sequence, expectedSequence, expectedIndices) => {
+    const { codingSeq, alignedIndices } = extractCodingSequence(feature, sequence);
+    expect(codingSeq).toBe(expectedSequence);
+    expect(alignedIndices).toEqual(expectedIndices);
   });
 
   it('wraps origin on reverse strand', () => {
@@ -176,39 +161,18 @@ describe('extractCodingSequence – circular wrap-around (start > end)', () => {
     );
     expect(codingSeq).toBe('GGGCT');
   });
-
-  it('omits the empty leading part when start == seqLength', () => {
-    const { codingSeq, alignedIndices } = extractCodingSequence(
-      { strand: 1, start: 10, end: 3 },
-      genome
-    );
-    expect(codingSeq).toBe('CCC');
-    expect(alignedIndices).toEqual([0, 1, 2]);
-  });
-
-  it('omits the empty trailing part when end == 0', () => {
-    const { codingSeq, alignedIndices } = extractCodingSequence(
-      { strand: 1, start: 8, end: 0 },
-      genome
-    );
-    expect(codingSeq).toBe('AG');
-    expect(alignedIndices).toEqual([8, 9]);
-  });
 });
 
-// ---------------------------------------------------------------------------
-// detectEarlyStop
-// ---------------------------------------------------------------------------
-
 describe('detectEarlyStop', () => {
-  it('returns true for TGA early stop', () => {
+  it.each([
     // ATG TGA GAG → M _ E
-    expect(detectEarlyStop('ATGTGAGAG')).toBe(true);
-  });
-
-  it('returns true for TAA early stop', () => {
+    ['returns true for TGA early stop', 'ATGTGAGAG', true],
     // CCC TAA GAG → P _ E
-    expect(detectEarlyStop('CCCTAAGAG')).toBe(true);
+    ['returns true for TAA early stop', 'CCCTAAGAG', true],
+    // ATG TAA → only one codon before the last
+    ['returns false for two codons when only the last is a stop', 'ATGTAA', false],
+  ] as const)('%s', (_name, sequence, earlyStop) => {
+    expect(detectEarlyStop(sequence)).toBe(earlyStop);
   });
 
   it('claims no early stop without a following complete codon', () => {
@@ -217,16 +181,7 @@ describe('detectEarlyStop', () => {
     }
     expect(detectEarlyStop('TAAATG')).toBe(true);
   });
-
-  it('returns false for two codons when only the last is a stop', () => {
-    // ATG TAA → only one codon before the last
-    expect(detectEarlyStop('ATGTAA')).toBe(false);
-  });
 });
-
-// ---------------------------------------------------------------------------
-// translateFeature — prefer stored /translation over recomputation
-// ---------------------------------------------------------------------------
 
 describe('translateFeature', () => {
   it('recomputes when /translation is absent', () => {
@@ -259,10 +214,6 @@ describe('translateFeature', () => {
     expect(translateFeature({ metadata: { translation: 'MUP' } }, 'ATGTGACCC')).toBe('MUP');
   });
 });
-
-// ---------------------------------------------------------------------------
-// isFeatureBroken — DNA determines broken detection
-// ---------------------------------------------------------------------------
 
 describe('isFeatureBroken', () => {
   it('recomputes an early stop when /translation is absent', () => {

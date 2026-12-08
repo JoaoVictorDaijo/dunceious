@@ -35,12 +35,12 @@ it.each([
 it.each([{ start: 8, end: 2 }, { start: -1, end: 3 }, { start: 0, end: 15 }, { start: 0.5, end: 3 }])('refuses invalid linear geometry %j', span => {
   expect(formatInsdcLocation({ ...span, strand: 1 }, { length: 10 })).toEqual({ kind: 'no-insdc-form', reason: 'invalid-geometry', display: `${span.start + 1}..${span.end} (invalid location)` });
 });
-it('refuses empty wraps and partially specified strands', () => {
-  for (const feature of [
-    { start: 10, end: 0, strand: 1 as const },
-    { start: 0, end: 5, strand: 1 as const, segments: [{ start: 10, end: 0 }] },
-    { start: 0, end: 5, strand: 1 as const, segments: [{ start: 0, end: 2 }, { start: 3, end: 5, strand: 1 as const }] },
-  ]) expect(formatInsdcLocation(feature, record)).toMatchObject({ reason: 'invalid-geometry' });
+it.each<[string, Parameters<typeof formatInsdcLocation>[0], { reason: string }]>([
+  ['an empty whole wrap', { start: 10, end: 0, strand: 1 as const }, { reason: 'invalid-geometry' }],
+  ['an empty wrapped segment', { start: 0, end: 5, strand: 1 as const, segments: [{ start: 10, end: 0 }] }, { reason: 'invalid-geometry' }],
+  ['partially specified strands', { start: 0, end: 5, strand: 1 as const, segments: [{ start: 0, end: 2 }, { start: 3, end: 5, strand: 1 as const }] }, { reason: 'invalid-geometry' }],
+])('refuses empty wraps and partially specified strands (%s)', (_name, feature, expected) => {
+  expect(formatInsdcLocation(feature, record)).toMatchObject(expected);
 });
 it.each([[0, 'before base 1'], [10, 'after base 10']] as const)('names linear edge %s inside oriented joins', (start, words) => {
   expect(formatInsdcLocation({ start: 0, end: 6, strand: -1, segments: [{ start, end: start }, { start: 3, end: 6 }] }, { length: 10 }))
