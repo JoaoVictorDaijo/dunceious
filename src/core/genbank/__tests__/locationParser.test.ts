@@ -32,16 +32,13 @@ describe('parseLocation – simple range', () => {
     expect(r.segments[0]).toEqual({ start: 0, end: 100 });
   });
 
-  it('handles arbitrary ranges', () => {
-    const r = parseLocation('687..3158');
-    expect(r.start).toBe(686);
-    expect(r.end).toBe(3158);
-  });
-
-  it('strips fuzzy < and > indicators', () => {
-    const r = parseLocation('<1..>206');
-    expect(r.start).toBe(0);
-    expect(r.end).toBe(206);
+  it.each([
+    ['handles arbitrary ranges', '687..3158', 686, 3158],
+    ['strips fuzzy < and > indicators', '<1..>206', 0, 206],
+  ])('%s', (_label, location, start, end) => {
+    const r = parseLocation(location);
+    expect(r.start).toBe(start);
+    expect(r.end).toBe(end);
   });
 });
 
@@ -74,18 +71,14 @@ describe('parseLocation – single position and site', () => {
 });
 
 describe('parseLocation – complement', () => {
-  it('sets strand to -1 for complement()', () => {
-    const r = parseLocation('complement(10..20)');
-    expect(r.strand).toBe(-1);
-    expect(r.start).toBe(9);
-    expect(r.end).toBe(20);
-  });
-
-  it('complement with fuzzy boundaries', () => {
-    const r = parseLocation('complement(<3300..>4037)');
-    expect(r.strand).toBe(-1);
-    expect(r.start).toBe(3299);
-    expect(r.end).toBe(4037);
+  it.each([
+    ['sets strand to -1 for complement()', 'complement(10..20)', -1, 9, 20],
+    ['complement with fuzzy boundaries', 'complement(<3300..>4037)', -1, 3299, 4037],
+  ])('%s', (_label, location, strand, start, end) => {
+    const r = parseLocation(location);
+    expect(r.strand).toBe(strand);
+    expect(r.start).toBe(start);
+    expect(r.end).toBe(end);
   });
 });
 
@@ -231,19 +224,17 @@ describe('parseLocation – operator', () => {
 // INSDC FT 11.4 §3.4.2.1: '<' and '>' belong to the base number they are written with (LOC-4);
 // Biopython 1.88 keeps <5..>25 as BeforePosition/AfterPosition (conformance case P1).
 describe('parseLocation – partial ends', () => {
-  it('flags both ends of <5..>25 on its one interval', () => {
-    expect(parseLocation('<5..>25').segments).toEqual([{ start: 4, end: 25, partialStart: true, partialEnd: true }]);
-  });
-
-  it('flags exactly the marked ends of a mixed-strand join', () => {
-    expect(parseLocation('join(<1..6,complement(10..>12))').segments).toEqual([
+  it.each([
+    ['flags both ends of <5..>25 on its one interval', '<5..>25',
+      [{ start: 4, end: 25, partialStart: true, partialEnd: true }]],
+    ['flags exactly the marked ends of a mixed-strand join', 'join(<1..6,complement(10..>12))', [
       { start: 0, end: 6, strand: 1, partialStart: true },
       { start: 9, end: 12, strand: -1, partialEnd: true },
-    ]);
-  });
-
-  it('keeps the markers inside a whole-feature complement on the numbers they mark', () => {
-    expect(parseLocation('complement(<1..9)').segments).toEqual([{ start: 0, end: 9, partialStart: true }]);
+    ]],
+    ['keeps the markers inside a whole-feature complement on the numbers they mark', 'complement(<1..9)',
+      [{ start: 0, end: 9, partialStart: true }]],
+  ])('%s', (_label, location, segments) => {
+    expect(parseLocation(location).segments).toEqual(segments);
   });
 });
 

@@ -28,19 +28,12 @@ describe('parseHeader – LOCUS line', () => {
     expect(h.id).toBe('TEST001');
   });
 
-  it('detects circular flag', () => {
-    const lines = ['LOCUS       CIRC001   30 bp    DNA    circular'];
-    expect(parseHeader(lines).isCircular).toBe(true);
-  });
-
-  it('detects linear (no circular keyword)', () => {
-    const lines = ['LOCUS       LIN001    30 bp    DNA'];
-    expect(parseHeader(lines).isCircular).toBe(false);
-  });
-
-  it('is case-insensitive for circular detection', () => {
-    const lines = ['LOCUS       X   10 bp    DNA   CIRCULAR'];
-    expect(parseHeader(lines).isCircular).toBe(true);
+  it.each([
+    ['detects circular flag', ['LOCUS       CIRC001   30 bp    DNA    circular'], true],
+    ['detects linear (no circular keyword)', ['LOCUS       LIN001    30 bp    DNA'], false],
+    ['is case-insensitive for circular detection', ['LOCUS       X   10 bp    DNA   CIRCULAR'], true],
+  ])('%s', (_label, lines, expected) => {
+    expect(parseHeader(lines).isCircular).toBe(expected);
   });
 
   it.each([
@@ -123,28 +116,14 @@ describe('parseHeader – SOURCE fallback', () => {
 });
 
 describe('parseHeader – moleculeType', () => {
-  it('defaults to "dna" for a standard bp LOCUS line', () => {
-    const lines = ['LOCUS       TEST001   30 bp    DNA'];
-    expect(parseHeader(lines).moleculeType).toBe('dna');
-  });
-
-  it('detects protein records when unit is "aa"', () => {
-    const lines = ['LOCUS       PROT001  150 aa            linear   UNK 01-JAN-2024'];
-    expect(parseHeader(lines).moleculeType).toBe('protein');
-  });
-
-  it('detects RNA records when unit is "mRNA"', () => {
-    const lines = ['LOCUS       SEQ001    50 bp    mRNA'];
-    expect(parseHeader(lines).moleculeType).toBe('rna');
-  });
-
-  it('is case-insensitive for RNA detection', () => {
-    const lines = ['LOCUS       SEQ002    50 bp    rRNA'];
-    expect(parseHeader(lines).moleculeType).toBe('rna');
-  });
-
-  it('defaults to "dna" when no LOCUS line is present', () => {
-    expect(parseHeader([]).moleculeType).toBe('dna');
+  it.each([
+    ['defaults to "dna" for a standard bp LOCUS line', ['LOCUS       TEST001   30 bp    DNA'], 'dna'],
+    ['detects protein records when unit is "aa"', ['LOCUS       PROT001  150 aa            linear   UNK 01-JAN-2024'], 'protein'],
+    ['detects RNA records when unit is "mRNA"', ['LOCUS       SEQ001    50 bp    mRNA'], 'rna'],
+    ['is case-insensitive for RNA detection', ['LOCUS       SEQ002    50 bp    rRNA'], 'rna'],
+    ['defaults to "dna" when no LOCUS line is present', [], 'dna'],
+  ])('%s', (_label, lines, expected) => {
+    expect(parseHeader(lines).moleculeType).toBe(expected);
   });
 });
 
