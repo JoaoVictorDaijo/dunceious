@@ -22,10 +22,9 @@
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { act, renderHook } from '@/src/app/testing/renderHarness';
 import { useBioWorker } from '../useBioWorker';
-import { useFileHandlers } from '../useFileHandlers';
+import { projectSetters, useFileHandlersFixture } from './fileHandlersHarness';
 import { handleBioMessage } from '@/src/workers/handlers/bio';
 import { createDeferredWorker } from '@/src/app/testing/deferredWorker';
-import { DEFAULT_ALIGNMENT_COMPARISON } from '@/src/app/logic/alignmentComparison';
 import type { ChangeEvent } from 'react';
 
 const Worker = createDeferredWorker(handleBioMessage);
@@ -39,11 +38,11 @@ function setup() {
   const log = vi.fn();
   const hook = renderHook(() => {
     const bio = useBioWorker(log, { getWorkspaceRevision: () => revision, onMismatch: error => files.showMismatchModal(error) });
-    const files = useFileHandlers(bio.bioWorkerRef, bio.records, null, {},
-      { showAnnotations: true, showTranslation: false, showConservation: false, alignmentComparison: DEFAULT_ALIGNMENT_COMPARISON },
-      { setRecords: bio.setRecords, setIsProcessing: bio.setIsProcessing, setFeatureColors: vi.fn(), setActiveSelection: vi.fn(),
-        setShowAnnotations: vi.fn(), setShowTranslation: vi.fn(), setShowConservation: vi.fn(), setAlignmentComparison: vi.fn() }, log, () => false,
-      { requestBio: bio.requestBio, getRecords: bio.getRecords, getWorkspaceRevision: () => revision, readText });
+    const files = useFileHandlersFixture({
+      bioRef: bio.bioWorkerRef, records: bio.records, log,
+      setters: { ...projectSetters(), setRecords: bio.setRecords, setIsProcessing: bio.setIsProcessing },
+      imports: { requestBio: bio.requestBio, getRecords: bio.getRecords, getWorkspaceRevision: () => revision, readText },
+    });
     return { bio, files };
   });
   return { ...hook, reads, log, worker: Worker.instances.at(-1)!, replace: () => { revision++; } };

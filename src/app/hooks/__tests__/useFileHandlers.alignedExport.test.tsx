@@ -29,10 +29,9 @@ import { parseProject } from '@/src/app/logic/projectFile';
 import { trackFocusTarget } from '@/src/app/logic/focusTarget';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@/src/app/testing/renderHarness';
-import { DEFAULT_ALIGNMENT_COMPARISON } from '@/src/app/logic/alignmentComparison';
-import { useFileHandlers } from '../useFileHandlers';
+import { useFileHandlersFixture, viewport } from './fileHandlersHarness';
 import { downloadBlob } from '@/src/app/lib/download';
-import type { SeqRecord } from '@/src/domain/bio/types';
+import type { SeqRecord, SelectionArea } from '@/src/domain/bio/types';
 
 vi.mock('@/src/app/lib/download', () => ({ downloadBlob: vi.fn() }));
 
@@ -46,12 +45,9 @@ const record: SeqRecord = { id: 'r', name: 'r', sequence: 'ACGTACGT', alignedSeq
   features: [{ type: 'gene', name: 'gapped', start: 2, end: 7, strand: 1, locationString: '3..7',
     segments: [{ start: 2, end: 7 }] }] };
 
-function setup(rows: SeqRecord[] = [record, { ...record, id: 'other' }], log = vi.fn(),
-  selection = { start: 3, end: 8, recordIds: ['r'] }) {
-  return renderHook(() => useFileHandlers({ current: null }, rows, selection, {},
-    { showAnnotations: true, showTranslation: true, showConservation: false, alignmentComparison: DEFAULT_ALIGNMENT_COMPARISON },
-    { setRecords: vi.fn(), setFeatureColors: vi.fn(), setActiveSelection: vi.fn(), setShowAnnotations: vi.fn(),
-      setShowTranslation: vi.fn(), setShowConservation: vi.fn(), setAlignmentComparison: vi.fn(), setIsProcessing: vi.fn() }, log));
+function setup(records: SeqRecord[] = [record, { ...record, id: 'other' }], log: (message: string) => void = vi.fn(),
+  selection: SelectionArea = { start: 3, end: 8, recordIds: ['r'] }, settings = { ...viewport, showTranslation: true }) {
+  return renderHook(() => useFileHandlersFixture({ records, log, selection, settings }));
 }
 
 it.each(['project JSON', 'GenPept'])('reopens a VMO1 selection exported as %s after omitting the cut bond', format => {
@@ -154,10 +150,7 @@ describe('exports with aligned annotations', () => {
 it('downloads both mixed files from viewer/Sidebar selection and Hub export paths', () => {
   const aligned: SeqRecord = { id: 'a', name: 'a', sequence: 'ACGT', alignedSequence: 'AC--GT', features: [] };
   const raw: SeqRecord = { id: 'u', name: 'u', sequence: 'TTTTTTTT', features: [] };
-  const { result } = renderHook(() => useFileHandlers({ current: null }, [aligned, raw], { start: 1, end: 5, recordIds: [] }, {},
-    { showAnnotations: true, showTranslation: false, showConservation: false, alignmentComparison: DEFAULT_ALIGNMENT_COMPARISON },
-    { setRecords: vi.fn(), setFeatureColors: vi.fn(), setActiveSelection: vi.fn(), setShowAnnotations: vi.fn(), setShowTranslation: vi.fn(),
-      setShowConservation: vi.fn(), setAlignmentComparison: vi.fn(), setIsProcessing: vi.fn() }, vi.fn()));
+  const { result } = setup([aligned, raw], vi.fn(), { start: 1, end: 5, recordIds: [] }, viewport);
   result.current.exportSelection('aligned');
   expect(vi.mocked(downloadBlob).mock.calls).toEqual([
     ['>a [Slice: 1-5]\nC--G', 'selection_export.fasta', 'text/plain'],
@@ -184,10 +177,7 @@ it('counts only unaligned rows actually saved inside the selection window', () =
     { id: 'short', name: 'short', sequence: 'AA', features: [] },
   ];
   const log = vi.fn();
-  const { result } = renderHook(() => useFileHandlers({ current: null }, rows, { start: 3, end: 5, recordIds: [] }, {},
-    { showAnnotations: true, showTranslation: false, showConservation: false, alignmentComparison: DEFAULT_ALIGNMENT_COMPARISON },
-    { setRecords: vi.fn(), setFeatureColors: vi.fn(), setActiveSelection: vi.fn(), setShowAnnotations: vi.fn(), setShowTranslation: vi.fn(),
-      setShowConservation: vi.fn(), setAlignmentComparison: vi.fn(), setIsProcessing: vi.fn() }, log));
+  const { result } = setup(rows, log, { start: 3, end: 5, recordIds: [] }, viewport);
   result.current.exportSelection('aligned');
   expect(vi.mocked(downloadBlob).mock.calls).toEqual([
     ['>a [Slice: 3-5]\n-G', 'selection_export.fasta', 'text/plain'],
@@ -212,9 +202,8 @@ it('exports hub-focused aligned track support from source records without displa
   }
   const target = trackFocusTarget(source, source.tracks![0])!;
   expect([target.start, target.end]).toEqual([columns[0], columns[0] + 1]);
-  const state = { showAnnotations: true, showTranslation: false, showConservation: false, alignmentComparison: DEFAULT_ALIGNMENT_COMPARISON };
-  const { result } = renderHook(() => useFileHandlers({current:null}, [source], {start:target.start,end:target.end,recordIds:['r']}, {}, state,
-    {setRecords:vi.fn(),setFeatureColors:vi.fn(),setActiveSelection:vi.fn(),setShowAnnotations:vi.fn(),setShowTranslation:vi.fn(),setShowConservation:vi.fn(),setAlignmentComparison:vi.fn(),setIsProcessing:vi.fn()},vi.fn()));
+  const state = viewport;
+  const { result } = setup([source], vi.fn(), { start: target.start, end: target.end, recordIds: ['r'] }, state);
   result.current.exportSelectionJson();
   const saved = JSON.parse(vi.mocked(downloadBlob).mock.calls[0][0] as string);
   expect(saved).toEqual({ format:2, version:__APP_VERSION__, exportedAt:'2026-11-06T12:00:00.000Z', featureColors:{}, ...state, activeSelection:null, selectionRange:{start:2,end:3}, records:[{id:'r',name:'r',sequence:'A',alignedSequence:'A',features:[],tracks:[{id:'q',name:'q',data:[{start:0,end:1,value:7}]}]}] });
@@ -248,9 +237,7 @@ it.each([105, 115])('delivers selection JSON biological loss details before down
   const before = JSON.stringify(source);
   const events: string[] = [];
   vi.mocked(downloadBlob).mockImplementation(() => { events.push('download'); });
-  const { result } = renderHook(() => useFileHandlers({ current: null }, [source], { start: 100, end, recordIds: ['r'] }, {},
-    { showAnnotations: true, showTranslation: true, showConservation: false, alignmentComparison: DEFAULT_ALIGNMENT_COMPARISON },
-    { setRecords: vi.fn(), setFeatureColors: vi.fn(), setActiveSelection: vi.fn(), setShowAnnotations: vi.fn(), setShowTranslation: vi.fn(), setShowConservation: vi.fn(), setAlignmentComparison: vi.fn(), setIsProcessing: vi.fn() }, message => events.push(message)));
+  const { result } = setup([source], message => events.push(message), { start: 100, end, recordIds: ['r'] });
   result.current.exportSelectionJson();
   const saved = JSON.parse(vi.mocked(downloadBlob).mock.calls[0][0] as string).records[0];
   expect(saved.sequence).toBe(end === 105 ? 'ATGTG' : 'ATGTGATAGCCCTAA');
@@ -275,15 +262,12 @@ it('delivers printable non-ASCII qualifier warnings from the export report', () 
   expect(log).toHaveBeenCalledWith(expect.stringMatching(/WARNING:.*note="é µ ±".*ASCII 32–126/));
 });
 
-it('exports a clipped circular CDS with post-transform losses before download and reopens the computed protein', async () => {
-  const { parseProject } = await import('@/src/app/logic/projectFile');
+it('exports a clipped circular CDS with post-transform losses before download and reopens the computed protein', () => {
   const source: SeqRecord = { id: 'r', name: 'r', moleculeType: 'dna', sequence: 'TGATAANNNATG', isCircular: true, features: [{ type: 'CDS', name: 'c', start: 9, end: 6, strand: 1, operator: 'join', segments: [{ start: 9, end: 12 }, { start: 0, end: 6 }], locationString: 'join(10..12,1..6)', metadata: { codon_start: '1', translation: 'MU', _translationSource: 'imported' }, translationExceptions: ['(pos:1..3,aa:Sec)'] }] };
   const snapshot = JSON.stringify(source);
   const events: string[] = [];
   vi.mocked(downloadBlob).mockImplementation(() => { events.push('download'); });
-  const { result } = renderHook(() => useFileHandlers({ current: null }, [source], { start: 0, end: 10, recordIds: ['r'] }, {},
-    { showAnnotations: true, showTranslation: true, showConservation: false, alignmentComparison: DEFAULT_ALIGNMENT_COMPARISON },
-    { setRecords: vi.fn(), setFeatureColors: vi.fn(), setActiveSelection: vi.fn(), setShowAnnotations: vi.fn(), setShowTranslation: vi.fn(), setShowConservation: vi.fn(), setAlignmentComparison: vi.fn(), setIsProcessing: vi.fn() }, message => events.push(message)));
+  const { result } = setup([source], message => events.push(message), { start: 0, end: 10, recordIds: ['r'] });
   result.current.exportSelectionJson();
   const opened = parseProject(vi.mocked(downloadBlob).mock.calls[0][0] as string, () => {});
   expect(opened.ok).toBe(true);
