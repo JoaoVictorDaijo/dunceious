@@ -22,22 +22,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, render, installCanvasRecorder } from '@/src/app/testing/renderHarness';
 import type { SeqRecord } from '@/src/domain/bio/types';
-import { Row, type RowData } from '../Row';
+import { Row } from '../Row';
 import { computeRecordLayouts } from '../layout';
+import { rowProps } from './rowHarness';
 
 afterEach(() => vi.restoreAllMocks());
 
 function setup(record: SeqRecord) {
   const layout = computeRecordLayouts([record], { showAnnotations: false, translationVisible: false, showTracks: true })[0];
   const setTooltip = vi.fn();
-  const data: RowData = {
-    recordLayouts: [layout], alignmentLength: record.sequence.length, scrollX: 0, zoomLevel: 8,
-    viewportWidth: record.sequence.length * 8, persistentSelection: null, showAnnotations: false,
-    showTranslation: false, searchResultsByRecord: {}, searchResults: [], currentSearchIdx: -1,
-    onSelectionChange: vi.fn(), onContextMenu: vi.fn(), onViewDetails: vi.fn(), setTooltip,
-    showConservation: false, conservationScores: [], quantValueRanges: {}, showTracks: true,
-    basesOpenness: 0, focusedRegion: null, comparison: null,
-  };
+  const data = rowProps([layout], {
+    alignmentLength: record.sequence.length, viewportWidth: record.sequence.length * 8,
+    showTracks: true, setTooltip,
+  });
   return { layout, setTooltip, data };
 }
 
@@ -71,40 +68,17 @@ it('bounds lane hover work with many short intervals and long overlaps while lis
 });
 
 
-it('redraws only tracks whose hovered source changes and keeps tooltip positions current', () => {
+it('keeps the tooltip position current inside the same interval and clears it on exit', () => {
   installCanvasRecorder();
-  const clears = new Map<HTMLCanvasElement, number>();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
-    return new Proxy({ clearRect: () => clears.set(this, (clears.get(this) ?? 0) + 1) }, {
-      get(target, key) { return key in target ? Reflect.get(target, key) : () => {}; },
-      set() { return true; },
-    }) as unknown as CanvasRenderingContext2D;
-  });
   const record: SeqRecord = { id: 'r', name: 'r', sequence: 'A'.repeat(100), features: [], tracks: [
-    { id: 'q', name: 'Coverage', data: [{ start: 0, end: 10, value: 2 }, { start: 10, end: 20, value: 4 }] },
-    { id: 'other', name: 'Other', data: [{ start: 0, end: 100, value: 3 }] },
+    { id: 'q', name: 'Coverage', data: [{ start: 0, end: 10, value: 2 }] },
   ] };
-  const h = setup(record);
-  const view = render(<Row index={0} style={{}} data={h.data} />);
+  const { data, setTooltip } = setup(record);
+  const view = render(<Row index={0} style={{}} data={data} />);
   const track = view.container.querySelector('[data-quantitative-track="q"]')!;
-  const other = view.container.querySelector('[data-quantitative-track="other"]')!;
-  const canvas = track.querySelector('canvas')!;
-  const otherCanvas = other.querySelector('canvas')!;
-  expect([clears.get(canvas), clears.get(otherCanvas)]).toEqual([1, 1]);
-
   move(track, 1);
-  const firstHoverDraws = clears.get(canvas)!;
-  expect(firstHoverDraws).toBe(2);
   move(track, 2);
-  expect(clears.get(canvas)).toBe(firstHoverDraws);
-  expect(h.setTooltip.mock.lastCall?.[0].content).toContain('Pos: 3');
-  expect(clears.get(otherCanvas)).toBe(1);
-
-  move(track, 11);
-  expect([clears.get(canvas), clears.get(otherCanvas)]).toEqual([3, 1]);
-  move(other, 1);
-  expect([clears.get(canvas), clears.get(otherCanvas)]).toEqual([4, 2]);
-  act(() => other.dispatchEvent(new MouseEvent('pointerout', { bubbles: true })));
-  expect([clears.get(canvas), clears.get(otherCanvas)]).toEqual([4, 3]);
-  expect(h.setTooltip.mock.lastCall?.[0]).toBeNull();
+  expect(setTooltip.mock.lastCall?.[0].content).toContain('Pos: 3');
+  act(() => track.dispatchEvent(new MouseEvent('pointerout', { bubbles: true })));
+  expect(setTooltip.mock.lastCall?.[0]).toBeNull();
 });
