@@ -192,12 +192,21 @@ describe('exportToGenBank – rebuilt operators and sites', () => {
     expect(locationLine(feature)).toBe(location);
   });
 
-  it('writes a site at the end of a circular record as length^1', () => {
-    expect(locationLine({ betweenBases: true, start: 30, end: 30, segments: [{ start: 30, end: 30 }] }, { isCircular: true })).toBe('30^1');
-  });
-
-  it('writes a site whose edit gave it a width as the span', () => {
-    expect(locationLine({ betweenBases: true, start: 10, end: 12, segments: [{ start: 10, end: 12 }] })).toBe('11..12');
+  it.each([
+    [
+      'writes a site at the end of a circular record as length^1',
+      { betweenBases: true as const, start: 30, end: 30, segments: [{ start: 30, end: 30 }] },
+      { isCircular: true },
+      '30^1',
+    ],
+    [
+      'writes a site whose edit gave it a width as the span',
+      { betweenBases: true as const, start: 10, end: 12, segments: [{ start: 10, end: 12 }] },
+      undefined,
+      '11..12',
+    ],
+  ])('%s', (_label, feature, overrides, location) => {
+    expect(locationLine(feature, overrides)).toBe(location);
   });
 
   it('round-trips an edited order() feature through parse and export', () => {

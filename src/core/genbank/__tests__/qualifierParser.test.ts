@@ -21,42 +21,30 @@
 import { describe, it, expect } from 'vitest';
 import { parseQualifiers } from '../qualifierParser';
 
-/**
- * Identity passthrough: the qualifier lines are handed straight to
- * parseQualifiers with fromIdx=0, so index 0 is the first qualifier line.
- */
-function makeLines(qualLines: string[]): string[] {
-  return qualLines;
-}
+const INDENT = ' '.repeat(21);
 
 describe('parseQualifiers', () => {
-  const INDENT = ' '.repeat(21);
-
-  it('parses a simple /key="value" qualifier', () => {
-    const lines = makeLines([`${INDENT}/gene="testGene"`]);
-    const { qualifiers } = parseQualifiers(lines, 0);
-    expect(qualifiers['gene']).toBe('testGene');
-  });
-
-  it('strips surrounding double-quotes from values', () => {
-    const lines = makeLines([`${INDENT}/product="test protein"`]);
-    const { qualifiers } = parseQualifiers(lines, 0);
-    expect(qualifiers['product']).toBe('test protein');
+  it.each([
+    ['parses a simple /key="value" qualifier', [`${INDENT}/gene="testGene"`], 0, 'gene', 'testGene'],
+    ['strips surrounding double-quotes from values', [`${INDENT}/product="test protein"`], 0, 'product', 'test protein'],
+  ])('%s', (_label, lines, fromIdx, key, expected) => {
+    const { qualifiers } = parseQualifiers(lines, fromIdx);
+    expect(qualifiers[key]).toBe(expected);
   });
 
   it('stores flag qualifiers (no "=") as an empty string', () => {
-    const lines = makeLines([`${INDENT}/pseudo`]);
+    const lines = [`${INDENT}/pseudo`];
     const { qualifiers } = parseQualifiers(lines, 0);
     expect(qualifiers).toHaveProperty('pseudo');
     expect(qualifiers['pseudo']).toBe('');
   });
 
   it('parses multiple qualifiers', () => {
-    const lines = makeLines([
+    const lines = [
       `${INDENT}/gene="AXL2"`,
       `${INDENT}/product="Axl2p"`,
       `${INDENT}/note="membrane-anchored"`,
-    ]);
+    ];
     const { qualifiers } = parseQualifiers(lines, 0);
     expect(qualifiers['gene']).toBe('AXL2');
     expect(qualifiers['product']).toBe('Axl2p');
@@ -64,20 +52,20 @@ describe('parseQualifiers', () => {
   });
 
   it('joins multi-line /translation without whitespace', () => {
-    const lines = makeLines([
+    const lines = [
       `${INDENT}/translation="MTQLQISLLL`,
       `${INDENT}TKDLCQIAVI`,
       `${INDENT}HKQEKF"`,
-    ]);
+    ];
     const { qualifiers } = parseQualifiers(lines, 0);
     expect(qualifiers['translation']).toBe('MTQLQISLLLTKDLCQIAVIHKQEKF');
   });
 
   it('stops at a non-indented line', () => {
-    const lines = makeLines([
+    const lines = [
       `${INDENT}/gene="geneA"`,
       '     CDS             10..20',
-    ]);
+    ];
     const { qualifiers, lastIdx } = parseQualifiers(lines, 0);
     expect(qualifiers['gene']).toBe('geneA');
     // lastIdx should point to the last consumed qualifier line (index 0)
@@ -91,10 +79,10 @@ describe('parseQualifiers', () => {
 
   it('ignores continuation lines that are not qualifier starts', () => {
     // A continuation of a previous value that happens to not start with /
-    const lines = makeLines([
+    const lines = [
       `${INDENT}/note="this is a long`,
       `${INDENT}note that wraps"`,
-    ]);
+    ];
     const { qualifiers } = parseQualifiers(lines, 0);
     expect(qualifiers['note']).toContain('this is a long');
     expect(qualifiers['note']).toContain('note that wraps');
@@ -102,8 +90,6 @@ describe('parseQualifiers', () => {
 });
 
 describe('parseQualifiers – malformed / skip branches', () => {
-  const INDENT = ' '.repeat(21);
-
   it.each([
     ['orphan text', '/gene="AXL2"'],
     ['/', '/gene="AXL2"'],
@@ -130,8 +116,7 @@ describe('parseQualifiers – malformed / skip branches', () => {
 
 
 describe('INSDC qualifier values', () => {
-  const indent = ' '.repeat(21);
-  const parse = (...values: string[]) => parseQualifiers(values.map(v => indent + v), 0).qualifiers;
+  const parse = (...values: string[]) => parseQualifiers(values.map(v => INDENT + v), 0).qualifiers;
 
   it('unescapes doubled quotes while preserving literal embedded quotes', () => {
     expect(parse('/note="isolate ""A"" from camel"').note).toBe('isolate "A" from camel');
@@ -139,7 +124,7 @@ describe('INSDC qualifier values', () => {
 
   it('refuses unescaped text after the first closing quote', () => {
     const findings: string[] = [];
-    const result = parseQualifiers([indent + '/note="literal "A" inside"'], 0, (_tier, code) => findings.push(code));
+    const result = parseQualifiers([INDENT + '/note="literal "A" inside"'], 0, (_tier, code) => findings.push(code));
     expect(result.qualifiers).not.toHaveProperty('note');
     expect(findings).toEqual(['malformed-qualifier']);
   });
