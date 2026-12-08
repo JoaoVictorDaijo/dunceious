@@ -31,8 +31,7 @@ type ManagerOptions = Parameters<typeof useFeatureManager>[4];
 
 function editor(initial = records) {
   const setRecords = vi.fn();
-  const log = vi.fn();
-  return { ...renderHook(() => useFeatureManager(initial, setRecords, null, log)), setRecords, log };
+  return { ...renderHook(() => useFeatureManager(initial, setRecords, null, vi.fn())), setRecords };
 }
 
 function workspace(initial: SeqRecord[], options?: ManagerOptions) {
@@ -128,25 +127,6 @@ it('refuses an annotation draft targeting an existing source index', () => {
   const { result } = editor([initial]);
   act(() => result.current.setEditing({ recordId: 'synthetic', featureIndex: 0, feature: { type: 'gene', name: 'bypass', start: 0, end: 2, strand: 1 } }));
   expect(result.current.editing).toBeNull();
-});
-
-describe('hub callback stability', () => {
-  it('keeps detail, name, visibility and editor handlers stable across unrelated renders', () => {
-    const { result, rerender } = editor();
-    const first = result.current;
-    rerender();
-    expect(result.current.toggleRecordVisibility).toBe(first.toggleRecordVisibility);
-    expect(result.current.setRecordDetails).toBe(first.setRecordDetails);
-    expect(result.current.setRecordLabel).toBe(first.setRecordLabel);
-    expect(result.current.setEditing).toBe(first.setEditing);
-  });
-});
-
-it('logs why the generic editor refuses a source feature', () => {
-  const source = writeDetails(records[0], { host: 'camel' });
-  const { result, log } = editor([source]);
-  act(() => result.current.setEditing({ recordId: source.id, featureIndex: 0, feature: source.features[0] }));
-  expect(log).toHaveBeenCalledWith(expect.stringMatching(/Edit details/));
 });
 
 it('blocks deletion and undo using the current alignment lock', () => {

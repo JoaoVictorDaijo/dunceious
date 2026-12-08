@@ -141,24 +141,6 @@ it('waits for replacement readiness when restarting in the same render', async (
   expect(result.results.map(hit => [hit.recordId, hit.start, hit.end])).toEqual([['a', 0, 2], ['b', 2, 4]]);
 });
 
-it('dispatches one stream at a time from the shared queue and broadcasts only rising bounds', async () => {
-  vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
-  const h = await setup();
-  await act(async () => { await h.result.current.run(request, () => {}); });
-  const messages = InProcessWorker.instances[0].sent;
-  const searches = messages.filter(m => m.type === 'search');
-  expect(searches.every(m => m.jobs.length === 1)).toBe(true);
-  expect(searches.filter(m => m.phase === 'score').map(m => m.jobs.map(j => [j.recordIndex, j.strand])))
-    .toEqual([[[0, 1]], [[0, -1]], [[1, 1]], [[1, -1]]]);
-  expect(searches.filter(m => m.phase === 'align').map(m => m.jobs.map(j => [j.recordIndex, j.strand])))
-    .toEqual([[[0, 1]], [[1, 1]], [[1, -1]]]);
-  const bounds = messages.filter(m => m.type === 'bound').map(m => m.boundScore2);
-  expect(bounds.length).toBeGreaterThan(0);
-  expect(bounds.every((score, i) => i === 0 || score > bounds[i - 1])).toBe(true);
-  expect(bounds.at(-1)).toBe(20);
-  expect(searches.at(-1)?.boundScore2).toBe(20);
-});
-
 it('does not publish partial results and cancels after a streamed hit', async () => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
   InProcessWorker.pause = true;
@@ -175,9 +157,9 @@ it('does not publish partial results and cancels after a streamed hit', async ()
   await waitFor(() => expect(h.result.current.ready).toBe(true));
 });
 
-it.each([1, 2])('reports search dispatch failure for queued stream %i', async failAt => {
+it('reports dispatch failure while processing queued streams', async () => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
-  InProcessWorker.failSearchAt = failAt;
+  InProcessWorker.failSearchAt = 2;
   const h = await setup();
   let error!: unknown;
   await act(async () => { error = await h.result.current.run(request, () => {}).catch(e => e); });

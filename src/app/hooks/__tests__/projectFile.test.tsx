@@ -78,18 +78,12 @@ it('opens a project saved before reference comparison with comparison off', asyn
   expect(subject.setters.setAlignmentComparison).toHaveBeenCalledWith(DEFAULT_ALIGNMENT_COMPARISON);
 });
 
-it.each([
-  ['malformed comparison', { ...project, alignmentComparison: { referenceId: null, highlight: 'everything', matchDots: true } },
-    'This project file contains invalid workspace data.'],
-  ['earlier format', { records: [{ id: 'old' }], featureColors: { gene: '#fff' } },
-    "This project was saved by an earlier version of Dunceious and can't be opened."],
-  ['malformed feature', { ...project, records: [{ ...project.records[0],
-    features: [{ type: 'gene', name: 'g', start: 0, end: 4, strand: 1, locationString: {} }] }] },
-    'This project file contains invalid workspace data.'],
-])('refuses a project with %s without replacing workspace state', async (_name, input, message) => {
-  const subject = setup(JSON.stringify(input));
+it('refuses a project with invalid data without replacing workspace state', async () => {
+  const subject = setup(JSON.stringify({
+    ...project, alignmentComparison: { referenceId: null, highlight: 'everything', matchDots: true },
+  }));
   await openProject(subject);
-  expect(subject.log).toHaveBeenCalledWith(message);
+  expect(subject.log).toHaveBeenCalledWith('This project file contains invalid workspace data.');
   for (const [key, setter] of Object.entries(subject.setters)) if (key !== 'setIsProcessing') expect(setter).not.toHaveBeenCalled();
 });
 

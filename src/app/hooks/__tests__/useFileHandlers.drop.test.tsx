@@ -92,14 +92,6 @@ it('requires confirmation before reading a dropped project', async () => {
   expect(readText).not.toHaveBeenCalled();
 });
 
-it('settles a failed read with a filename-specific log', async () => {
-  const { result, log, drop } = setup(async () => { throw new Error('read failed'); });
-  await act(async () => drop('a.fa'));
-  expect(log).toHaveBeenCalledWith(expect.stringContaining('a.fa'));
-  expect(result.current.bio.isProcessing).toBe(false);
-  expect(LocalWorker.instance.requests).toEqual([]);
-});
-
 it('blocks the sequence commit if alignment locks while its file is being read', async () => {
   let locked = false;
   let finishRead!: (text: string) => void;

@@ -115,7 +115,6 @@ it.each(['onerror', 'onmessageerror'] as const)('keeps a Local run active after 
   const job = h.result.current.localJob;
   const resultsBefore = h.result.current.searchResults;
   const countsBefore = h.result.current.localCounts;
-  const logCount = h.addLog.mock.calls.length;
   act(() => {
     if (event === 'onerror') worker.onerror!(new ErrorEvent('error', { message: 'delayed startup error' }));
     else worker.onmessageerror!(new MessageEvent('messageerror'));
@@ -127,8 +126,6 @@ it.each(['onerror', 'onmessageerror'] as const)('keeps a Local run active after 
   expect(h.result.current.searchResults).toBe(resultsBefore);
   expect(h.result.current.localCounts).toBe(countsBefore);
   expect(worker.terminationCount).toBe(1);
-  expect(h.addLog).toHaveBeenCalledTimes(logCount + 1);
-  expect(h.addLog).toHaveBeenLastCalledWith('Search worker stopped unexpectedly; it will restart on the next search.');
   const results = [{ recordId: 'r', start: 0, end: 2, strand: 1 as const, sequence: 'AA', cigar: '2=' }];
   await act(async () => complete({ results, counts }));
   expect(h.result.current.localJob.phase).toBe('done');

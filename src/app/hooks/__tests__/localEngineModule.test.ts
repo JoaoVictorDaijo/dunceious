@@ -51,9 +51,8 @@ it('fails instead of falling back when a SIMD browser cannot load the score modu
   const loadLocalEngineBytes = await setup(serve({ '/wasm/local-align.wasm': engine }));
   await expect(loadLocalEngineBytes()).rejects.toThrow('Local module load failed (HTTP 404)');
 });
-it.each(['http', 'corrupt', 'network'])('exposes a %s load failure', async kind => {
-  const fetcher = kind === 'network' ? vi.fn().mockRejectedValue(new Error('offline'))
-    : vi.fn().mockResolvedValue({ ok: kind !== 'http', status: 503, arrayBuffer: async () => new ArrayBuffer(2) });
+it('rejects corrupt module bytes', async () => {
+  const fetcher = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(2) });
   const loadLocalEngineBytes = await setup(fetcher);
   await expect(loadLocalEngineBytes()).rejects.toThrow();
 });

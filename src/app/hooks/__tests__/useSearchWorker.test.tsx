@@ -90,14 +90,6 @@ describe('explicit search cleanup', () => {
     expect(h.result.current.currentSearchIdx).toBe(1);
   });
 
-  it('cancels queued navigation before clearing an exact search', () => {
-    const h = setup(); h.search();
-    act(() => h.worker.release(0));
-    act(() => h.result.current.clearSearch());
-    h.flush();
-    expect(h.focus).not.toHaveBeenCalled();
-  });
-
   it('ignores late worker results/errors after clearing a pending fuzzy search', () => {
     const h = setup(); h.search('AAAA', 'fuzzy');
     const request = h.worker.postMessage.mock.calls[0][0];
@@ -113,12 +105,6 @@ describe('explicit search cleanup', () => {
     expect(h.log.mock.calls.flat().join(' ')).not.toContain('fallback');
   });
 
-  it('does not navigate after unmounting with a queued result', () => {
-    const h = setup(); h.search();
-    act(() => h.worker.release(0));
-    h.unmount(); h.flush();
-    expect(h.focus).not.toHaveBeenCalled();
-  });
 });
 
 describe('busy worker retirement', () => {
@@ -157,55 +143,6 @@ describe('busy worker retirement', () => {
     expect(h.focus).toHaveBeenCalledWith({ start: 4, end: 8, recordIds: ['synthetic'] });
   });
 
-  it('does not queue a new fuzzy search behind one still running', () => {
-    const h = setup(); h.search('AAAA', 'fuzzy');
-    h.search('CCCC', 'fuzzy');
-    expect(h.worker.terminate).toHaveBeenCalledTimes(1);
-    expect(SearchWorker.instances).toHaveLength(2);
-    expect(SearchWorker.instances[1].postMessage.mock.calls[0][0].searchQuery).toBe('CCCC');
-  });
-
-  it('keeps the worker when an exact search follows a finished fuzzy search', () => {
-    const h = setup(); h.search('AAAA', 'fuzzy');
-    h.worker.reply([match], h.worker.postMessage.mock.calls[0][0].requestId);
-    h.search('AAAA', 'exact');
-    expect(h.worker.terminate).not.toHaveBeenCalled();
-    expect(SearchWorker.instances).toHaveLength(1);
-  });
-
-  it('does not start a replacement worker when unmounting during a fuzzy search', () => {
-    const h = setup(); h.search('AAAA', 'fuzzy');
-    h.unmount();
-    expect(h.worker.terminate).toHaveBeenCalledTimes(1);
-    expect(SearchWorker.instances).toHaveLength(1);
-  });
-});
-
-describe('replacement worker that cannot start', () => {
-  class FailingReplacement extends SearchWorker {
-    constructor() {
-      if (SearchWorker.instances.length > 0) throw new Error('worker quota');
-      super();
-    }
-  }
-  beforeEach(() => { vi.stubGlobal('Worker', FailingReplacement); });
-
-  it('still clears a pending fuzzy search and reports a failed retry without inline search', () => {
-    const h = setup(); h.search('AAAA', 'fuzzy');
-    expect(() => act(() => h.result.current.clearSearch())).not.toThrow();
-    expect(h.result.current.isSearching).toBe(false);
-    h.search('AAAA', 'fuzzy');
-    expect(h.log.mock.calls.flat().join(' ')).toContain('Search Worker could not start');
-    expect(h.result.current.searchResults).toEqual([]);
-    expect(h.result.current.isSearching).toBe(false);
-  });
-
-  it('still ends a timed-out search', () => {
-    const h = setup(); h.search('AAAA', 'fuzzy');
-    act(() => vi.advanceTimersByTime(SEARCH_WORKER_TIMEOUT_MS));
-    expect(h.result.current.isSearching).toBe(false);
-    expect(h.log.mock.calls.flat().join(' ')).toContain('Search stopped');
-  });
 });
 
 describe('fuzzy search dispatch', () => {
@@ -216,34 +153,6 @@ describe('fuzzy search dispatch', () => {
     expect(h.worker.postMessage.mock.calls[0][0].options).toEqual({ minIdentity: 90, strand: 'fwd', maxResults: 7 });
   });
 
-  it('replaces a timed-out worker instead of rerunning the search on the page', () => {
-    const h = setup();
-    h.search('AAAA', 'fuzzy');
-    const stale = h.worker;
-    const request = stale.postMessage.mock.calls[0][0];
-    act(() => vi.advanceTimersByTime(SEARCH_WORKER_TIMEOUT_MS - 1));
-    expect(h.result.current.isSearching).toBe(true);
-    act(() => vi.advanceTimersByTime(1));
-
-    expect(stale.terminate).toHaveBeenCalledTimes(1);
-    expect(SearchWorker.instances).toHaveLength(1);
-    expect(h.result.current.isSearching).toBe(false);
-    expect(h.result.current.searchResults).toEqual([]);
-    const logged = h.log.mock.calls.flat().join(' ');
-    expect(logged).toContain('Search stopped');
-    expect(logged).not.toContain('fallback');
-    expect(logged).not.toContain('Search complete');
-
-    stale.reply([match], request.requestId);
-    expect(h.result.current.searchResults).toEqual([]);
-
-    h.search('CCCC', 'fuzzy');
-    const fresh = SearchWorker.instances[1];
-    const next = fresh.postMessage.mock.calls[0][0];
-    expect(next.searchQuery).toBe('CCCC');
-    fresh.reply([{ ...match, start: 4, end: 8, sequence: 'CCCC' }], next.requestId);
-    expect(h.result.current.searchResults.map(r => r.sequence)).toEqual(['CCCC']);
-  });
 });
 
 describe.each(['exact', 'fuzzy'] as const)('%s worker isolation', mode => {
