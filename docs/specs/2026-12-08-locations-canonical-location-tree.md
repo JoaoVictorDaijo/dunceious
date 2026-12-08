@@ -164,8 +164,10 @@ and [`cds_check_visitor.c`](https://github.com/genometools/genometools/blob/v1.6
   share their `Target` name, and region bounds are checked only when that check is enabled and the
   region is declared.
   **It has no notion of evaluation order**, so its phase verdict is an oracle only for same-strand
-  CDS rows in coordinate order. For trans-spliced, mixed-strand or origin-split CDS rows the
-  corpus records gt's complaint as expected. Whether gt sorts the rows before this walk was not
+  CDS rows in coordinate order. For trans-spliced, mixed-strand or origin-split CDS rows, and for
+  phases the file gave that do not follow (two four-base rows with phases `0,0`, which import keeps
+  today and gt refuses, `cds_check.c:64-109`), the corpus records gt's complaint as expected. A gt
+  verdict never drives a phase change. Whether gt sorts the rows before this walk was not
   verified, so the corpus pins gt's expected output per fixture wherever row order matters.
 
 **Use as oracle:** every GFF3 file Dunceious writes for the corpus passes `gt gff3validator`
@@ -276,8 +278,10 @@ of the app; codecs convert at their boundary.
   upper base (§3.4.2.1), on either strand. An NCBI ambiguity range belongs to the boundary it
   describes, not to a GFF3 row.
 - **C6. Local coordinates lie in the record.** A local leaf lies within `[0, length]`; only a
-  remote leaf may lie beyond it (§3.4.2). Spans are non-empty and ascending; an origin crossing is
-  a `join` of the high-side and low-side spans (LOC-6).
+  remote leaf may lie beyond it (§3.4.2). Spans are non-empty and ascending; a contiguous origin
+  crossing is a `join` of the high-side and low-side spans (LOC-6). An `order()` whose items cross
+  the origin, such as `order(10..12,1..3)` on a 12-base circle, keeps its operator and today's
+  wrapping envelope, since the envelope rule does not read the operator (`featureEnvelope.ts:74-100`).
 - **C7. Sites are zero-length** boundaries: `n^n+1`, or `len^1` only on a circular record of
   length `len` (§3.4.2.1). A site is never a span end and never remote (LOC-5, as today).
 - **C8. Remote leaves are never local bases.** A feature with a remote leaf defines no local
@@ -360,7 +364,8 @@ export interface InsdcLocation {
   gffUnstranded?: '.' | '?';
   /**
    * GFF3 CDS phases, one per local residue-bearing part in evaluation order, before any origin
-   * seam merge, as `_gffPhases` holds them today (one per split piece, `gff3.ts:538-544`).
+   * seam merge. Today's `_gffPhases` has the same entries (one per split piece, `gff3.ts:538-544`)
+   * in stored segment order, which runs opposite for a one-strand minus feature.
    */
   gffPhases?: ReadonlyArray<0 | 1 | 2>;
 }
@@ -395,7 +400,7 @@ Rules the checker enforces (C10), from `(tree, frame)` alone:
 | all | positions are `Number.isSafeInteger` and not `-0`; every `kind` is known; no extra keys; no `undefined` values |
 | `insdc` | `operator` present exactly when a `list` node exists; `gffPhases`, when present, has one entry per local residue-bearing part of `evaluatedParts`; `gffUnstranded` only when the tree has no `complement` node |
 | `base` | `0 ≤ at < length`; `marker` `<` prints `<n`, `>` prints `>n`, as the parser reads them today |
-| `span` | `0 ≤ lower.at < upper.at ≤ length`; `1..1` and `1` stay distinct leaves; `ambiguity.limit` matches `^[1-9][0-9]*$` with no direction rule, since import keeps any limit that differs from the column today (`gff3.ts:440-441`); `extendedRow` only on a circular frame |
+| `span` | `0 ≤ lower.at < upper.at ≤ length`; `1..1` and `1` stay distinct leaves; `ambiguity.limit` matches `^\d+$` with no direction rule, since import keeps any such limit that differs from the column today (`gff3.ts:438-444`); `extendedRow` only on a circular frame |
 | `site` | `1 ≤ after < length`, or `after === length` only when circular (prints `len^1`); allowed as a list item (LOC-5); in either alphabet, since GenPept validation accepts an in-bounds site today (`locationValidation.ts:61`) |
 | `remote` | accession matches `^[A-Za-z][A-Za-z0-9_]*\.\d+$` (§3.4.2.1(e), as today); target bounds `≥ 0` and ascending, with no upper limit (§3.4.2) |
 | `complement` | any depth, as the parser reads today; `complement(complement(x))` is kept, since refusing it would change an import verdict |
@@ -405,7 +410,8 @@ Rules the checker enforces (C10), from `(tree, frame)` alone:
 Three rules are contracts on the builders, not tree states, because the tree carries no
 provenance:
 
-- only the GFF3 builder and GFF3 attachment set `ambiguity`, `gffUnstranded` and `gffPhases`;
+- only the GFF3 builder, GFF3 attachment, the project loader and the format 2 migration set
+  `ambiguity`, `gffUnstranded` and `gffPhases`;
 - every operation that changes a local leaf's bounds, any strand, the evaluation order or
   `/codon_start` drops `gffPhases`, since each phase depends on every part before it (FMT-11). The
   editor does this today on any bounds, strand or `codon_start` change (`featureManager.ts:76-81`);
@@ -493,13 +499,19 @@ Per format:
 - **INSDC text** (GenBank, GenPept, display): `readInsdc(printInsdc(t), frame)` has the same
   geometry as `t`. GenBank export checks this per feature at run time. A feature that fails is
   omitted and named in the export report; nothing is written that reads back differently. Each
-  dropped `ambiguity` is named in the report. For GenPept, the check runs on the text as the
-  writer wraps it, so a wrapped endpoint reads back the way import would read it (F7, below).
+  dropped `ambiguity` is named in the report. The check runs on the feature lines as the writer
+  emits them (one line for GenBank today, `serialize.ts:204`), so a wrapped GenPept endpoint
+  reads back the way import would read it (F7, below).
 - **GFF3:** the GFF3 builder, run on a feature's rows and their `insdc_location` attribute, gives
   the same geometry, the same `gffUnstranded`, the same `ambiguity` values, and the phases the rows
   carry. A tree with no `gffPhases` reads back with the phases export computed (FMT-11), which is
-  not a mismatch: phases are compared only when the source tree held them. GFF3 export checks
-  this per feature at run time with the same omit-and-name rule.
+  not a mismatch: phases are compared only when the source tree held them. A limit export cannot
+  carry (FMT-11's named range loss, `gff3.ts:175-180`) is named in the report and left out of the
+  comparison. GFF3 export checks this per feature at run time with the same omit-and-name rule.
+  Source features are outside this rule: export folds them into the record-wide region row and
+  import reads that row as record details (`gff3.ts:298`, `:318-330`, `:500`), as today. A source
+  feature that row cannot carry (more than one span, or not the whole record) is named in the
+  export report; a corpus case exports two source spans through attachment.
 - **Project file:** loading what was saved gives the same trees; checked by tests over the corpus,
   since the project writes the tree itself.
 
@@ -528,7 +540,7 @@ decides today from the original lines, and the reader returns `opaque` for it.
 
 - Import: `readInsdc` on the joined location text, with the wrap evidence above. No other location
   field is set.
-- Export: `printInsdc` plus the read-back check, run on the lines as the writer wraps them. An
+- Export: `printInsdc` plus the read-back check, run on the lines as the writer emits them. An
   opaque bond whose wrapped text would reimport as a strict local form is omitted and named, the
   rule locations.md records today (F7's case, now decided by the reader).
 - The one-part `order()` decision of 2026-11-18 keeps its two recorded conditions:
@@ -553,16 +565,28 @@ evaluated rows into a tree in the canonical form Biopython 1.88's writer uses:
 The operator is `order` with `insdc_operator=order`, otherwise `join` when there is more than one
 row. An extended row becomes two spans at the origin, each with the phase import computes for it
 today (`gff3.ts:538-544`). `start_range`/`end_range` become `beyond` on the boundary that column 4
-or 5 names, with `ambiguity` when the limit differs from the column. CDS phases become `gffPhases`.
+or 5 names, with `ambiguity` when the limit differs from the column. CDS phases become `gffPhases`
+in the evaluation order of their rows (FMT-11), not in today's stored segment order, which today's
+readers reverse for a one-strand minus feature (`gff3.ts:606-607`, `serialize.ts:227-228`).
 
-The GFF3 worker parses rows into frame-free candidates, as today (`workers/handlers/bio.ts:80`).
-Trees are built only at attachment, against the matched record's frame.
+From step 6, the GFF3 worker returns frame-free candidates (row groups in FMT-11 order with their
+attributes) and trees are built only at attachment, against the matched record's frame. Until
+then the worker keeps returning today's `parseGFF3` features (`workers/handlers/bio.ts:80`).
+
+**Matching rows to leaves.** The builder matches each file row to one leaf before it compares
+anything. With a usable `insdc_location`, it projects the attribute tree through `gff3Rows` and
+matches the file's rows to that projection one to one, in FMT-11 order, by coordinates and
+strand; a zero-length row matches a site, so a site beside a one-base span stays a site. Ranges,
+unstranded column 7 and phases then transfer from each row to its leaf. Without the attribute,
+an extended row becomes a `join` of its two pieces even when it is the feature's only row, and a
+legacy one-row `insdc_operator=order` keeps `order`. Corpus cases pin a site beside a one-base
+span, a minus-strand extended row and a one-row legacy `order`.
 
 **One private attribute replaces six.** Export writes `insdc_location=<printInsdc text>` on
 every row of a feature, percent-encoded with GFF3 1.26's column 9 rules (`,` `;` `=` `&` `%`,
 tab, newline, carriage return and other control characters). Import reads it with `readInsdc`
 when every row of the feature carries the same value, maps the rows' phases onto that tree's
-parts, then checks that `gff3Rows` of the result gives the file's rows. If both hold, the tree is the attribute's geometry with the rows'
+parts by the matching above, then checks that `gff3Rows` of the result gives the file's rows. If both hold, the tree is the attribute's geometry with the rows'
 provenance. If not, import ignores the attribute with a notice naming the feature, as FMT-11 rule 1
 does today for invalid private attributes, and builds from the rows.
 
@@ -609,8 +633,11 @@ as `bioResponse.ts:69` does today.
 ## Selection, transposition and translation
 
 - **Selection clipping** is `clipTree(tree, range, frame) → { tree, losses }`. It clips each
-  local leaf, drops leaves outside the range, and sets `beyond` on each kept boundary that was cut
-  or that faced a dropped leaf (LOC-4 and decision 13). It keeps a site only when both neighbouring
+  local leaf, drops leaves outside the range and rebases the kept leaves and sites into the
+  fragment's coordinates. As today (`intervals.ts:154-167`), only the first and last kept
+  residue-bearing parts in evaluation order gain a marker: on their 5′ or 3′ boundary when that
+  boundary was cut, or when an earlier or later visit was dropped (LOC-4 and decision 13). The
+  result is checked against the fragment's frame. It keeps a site only when both neighbouring
   bases are selected, drops `gffPhases` and moves each `ambiguity` as FMT-11 says. The
   feature-level caller keeps today's `/codon_start` adjustment for a CDS cut at its 5′ end
   (`intervals.ts:197-201`), so the clipped protein keeps its frame; a corpus case pins it. A list
@@ -664,7 +691,7 @@ accepts 2 and 3, and refuses a higher number with "saved by a newer version of D
 (today's check says "earlier" for any format other than 2).
 
 **Loading format 2, features with text.** A feature "with text" has a `locationString`. Today's
-format 2 loader runs first, unchanged (`readProjectLocation`, `projectFile.ts:130-181`): it
+format 2 loader runs first, unchanged (`readProjectLocation`, `app/logic/projectFile.ts:132-181`): it
 validates the text, fills missing fields from it, compares the present ones in today's stored
 layout (written order for a one-strand feature, evaluation order otherwise, remote parts by
 `index`), applies the legacy remote-prefix recovery, and refuses a conflict, strand included. The
@@ -692,8 +719,8 @@ fields:
 
 | Format 2 field | Rule |
 |---|---|
-| `metadata._gffPhases`, `_gffPhaseState` | become `gffPhases` only when GFF3 export would reuse them today: the state matches the geometry, or neither `_gffPhaseState` nor `codon_start` exists (`gff3.ts:89-116`). A stale cache is dropped, and `/codon_start` is never written from it |
-| `metadata._gffStrand` | becomes `gffUnstranded` |
+| `metadata._gffPhases`, `_gffPhaseState` | become `gffPhases` only when GFF3 export would reuse them today: the state matches the geometry, or neither `_gffPhaseState` nor `codon_start` exists (`gff3.ts:89-116`). They are re-indexed from stored segment order to evaluation order, reversed for a one-strand minus feature as the readers at `gff3.ts:606-607` and `serialize.ts:227-228` read them; a corpus case pins a minus-strand two-exon CDS with distinct phases through both format 2 load and GFF3 import. A stale cache is dropped, and `/codon_start` is never written from it |
+| `metadata._gffStrand` | becomes `gffUnstranded`; on a feature that also has a minus part, which the checker refuses, the project is refused and the feature named, the owner's conflict rule |
 | `biological` | never persisted; deleted on load as today |
 | everything else (`type`, `name`, `color`, `hubEdit`, `translationExceptions`, `unknownQualifiers`, other `metadata`) | copied unchanged |
 
@@ -725,10 +752,13 @@ empties it.
 3. **Tree on every feature.** `BioFeature.location` added. GenBank import sets it with
    `readInsdc`, and `withDerivedGeometry` writes the old fields from it. Every producer not yet
    moved (GFF3 attachment, selection clipping, the editor, source synthesis in
-   `domain/bio/details.ts` and in the GenBank writer (`serialize.ts:188`), features created from
+   `domain/bio/details.ts` and in the GenBank writer (`serialize.ts:190`), features created from
    search hits, the project loader) keeps writing the old fields, then sets the tree with
-   `fromLegacyFields` and takes the cache back from it. GFF3 candidates stay frame-free until
-   attachment. Aligned display copies keep the source tree and their display fields. The guard
+   `fromLegacyFields` and takes the cache back from it. The GFF3 worker still returns today's
+   features; attachment applies `fromLegacyFields` against the matched record's frame. Cached
+   phases are checked against the old geometry with today's reuse rule (`gff3.ts:89-116`) before
+   the cache is rewritten, and kept phases are re-keyed to the new `_gffPhaseState`, so a changed
+   envelope does not discard them. Aligned display copies keep the source tree and their display fields. The guard
    test lists exactly these modules. In the cache, `strand` keeps today's parser rule for a mixed
    feature (majority, ties to +1, `locationParser.ts:195`). The envelope and strand changes listed
    for step 3 in [Result changes](#result-changes) start here; nothing else changes.
@@ -796,11 +826,12 @@ Results this design changes on purpose. Each is a corpus case and is listed in i
 | A format 2 feature saved without location text gets the recomputed envelope, named in the load log | owner decision 2026-12-08 | 4 |
 | A GFF3 file from an older Dunceious whose `insdc_written_order` no INSDC nesting can express imports in evaluation order, with a notice naming the envelope change; so does such a format 2 feature | the tree is the written order | 3, 4 |
 | GenBank export no longer writes `/codon_start` from a stale `_gffPhases` cache; today it can write `3` while the sequence, translation and GFF3 export read frame 1 | one frame per feature | 4 |
-| The 5′/3′ partial flags of a remote-only, uniformly minus `join(complement(A),complement(B))` follow evaluation order; today the helper reverses the already-evaluated list (`locationFlags.ts:92`) | §3.4.2.2 evaluation rule | 8 |
+| The 5′/3′ partial flags of a remote-only, uniformly minus `join(complement(A),complement(B))` follow evaluation order; today the helper reverses the already-evaluated list (`locationFlags.ts:93`) | §3.4.2.2 evaluation rule | 8 |
 | GenBank and GFF3 export omit and name a feature whose output does not read back; today GenBank writes it (F7) or falls back silently (F3), and GFF3 never checks | C11 | 5, 6 |
 | GenBank export names each dropped NCBI ambiguity limit; today it drops them without a feature-specific notice (R6-4, F1) | C11 | 5 |
 | GenBank export writes a one-part ordered CDS as `order(x)` instead of omitting it, because formatting no longer drops the operator; selection exports still omit it | the recorded condition of 2026-11-18 no longer holds | 5 |
 | GFF3 export writes `insdc_location` instead of six private attributes | one decider for the written form | 6 |
+| GFF3 export names a source feature the record-wide region row cannot carry | C11 | 6 |
 
 ## Findings this design closes
 
