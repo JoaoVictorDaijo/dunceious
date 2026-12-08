@@ -378,11 +378,13 @@ describe('sliceRecordsBySelection – operators and sites', () => {
   });
 
   it.each([
-    [5, 20, [{ start: 5, end: 5 }]],
-    [10, 20, []],
-    [0, 10, []],
-  ])('selecting [%i, %i) around the site 10^11 keeps %o', (start, end, segments) => {
+    // The sole site survives only the window that includes both neighbours (bases 10 and 11).
+    [5, 20, [{ start: 5, end: 5 }], 1],
+    [10, 20, [], 0],
+    [0, 10, [], 0],
+  ])('selecting [%i, %i) around the site 10^11 keeps %o', (start, end, segments, featureCount) => {
     const kept = slice({ betweenBases: true, start: 10, end: 10, segments: [{ start: 10, end: 10 }] }, start, end);
+    expect(kept).toHaveLength(featureCount);
     expect(kept.map(feature => feature.segments?.[0] ?? null).filter(Boolean)).toEqual(segments);
     kept.forEach(feature => expect(feature.betweenBases).toBe(true));
   });
@@ -456,6 +458,12 @@ it.each([1, -1] as const)('marks removed biological ends of an out-of-order CDS,
     // CTG AAA TAA is an internal Leu, Lys, terminal stop: no initiator substitution.
     expect(selected.features[0].metadata?.translation).toBe('LK');
     expect(conceptualTranslation(selected.features[0], selected)).toMatchObject({ status: 'ok', residues: 'LK' });
+  } else {
+    // Reverse-complement CTG AAA TAA to TTA TTT CAG, then read Leu, Phe, Gln in the standard code.
+    expect({
+      stored: selected.features[0].metadata?.translation,
+      product: conceptualTranslation(selected.features[0], selected),
+    }).toMatchObject({ stored: 'LFQ', product: { status: 'ok', residues: 'LFQ' } });
   }
 });
 
