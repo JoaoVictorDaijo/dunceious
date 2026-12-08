@@ -99,23 +99,22 @@ describe.each([
   ['SARS-CoV-2 variants', VARIANTS],
 ])('bundled %s alignment', (_name, set) => {
   const path = (file: string) => resolve(EXAMPLES, set.directory, file);
-  const provenance = () => JSON.parse(read(path('PROVENANCE.json')));
-  const genBankSequences = () => new Map(set.genbank.flatMap(file => parseRecords(path(file))).map(record => [record.id, record.sequence]));
+  const provenance = JSON.parse(read(path('PROVENANCE.json')));
+  const rows = readFastaRows(path('aligned.fasta'));
+  const sequences = new Map(set.genbank.flatMap(file => parseRecords(path(file))).map(record => [record.id, record.sequence]));
 
   it('aligned.fasta and every GenBank file match their recorded checksums', () => {
-    const { sha256: sums } = provenance();
+    const { sha256: sums } = provenance;
     expect(sha256(path('aligned.fasta'))).toBe(sums['aligned.fasta']);
     for (const file of set.genbank) expect(sha256(path(file)), file).toBe(sums[file.split('/').at(-1)!]);
   });
 
   it('the recorded MAFFT input re-derives from the committed GenBank files', () => {
     const input = buildMafftInput(set.genbank.map(path));
-    expect(createHash('sha256').update(input).digest('hex')).toBe(provenance().sha256['mafft-input.fasta']);
+    expect(createHash('sha256').update(input).digest('hex')).toBe(provenance.sha256['mafft-input.fasta']);
   });
 
   it('each ungapped row equals its GenBank sequence, case included', () => {
-    const sequences = genBankSequences();
-    const rows = readFastaRows(path('aligned.fasta'));
     expect(rows).toHaveLength(set.rows);
     for (const { id, row } of rows) {
       expect(sequences.has(id)).toBe(true);
@@ -124,13 +123,12 @@ describe.each([
   });
 
   it('rows share one length and IDs match the parsed records', () => {
-    const rows = readFastaRows(path('aligned.fasta'));
     expect(new Set(rows.map(r => r.row.length)).size).toBe(1);
-    expect(rows.map(r => r.id)).toEqual([...genBankSequences().keys()]);
+    expect(rows.map(r => r.id)).toEqual([...sequences.keys()]);
   });
 
   it('names every accession in the provenance with a reason', () => {
-    const { accessions, ncbiRetrieved, mafft } = provenance();
+    const { accessions, ncbiRetrieved, mafft } = provenance;
     expect(accessions.length).toBeGreaterThanOrEqual(3);
     for (const entry of accessions) {
       expect(entry.lineage ?? entry.name).toBeTruthy();
@@ -144,7 +142,7 @@ describe.each([
   });
 
   it('pins the aligner it used', () => {
-    const { mafft } = provenance();
+    const { mafft } = provenance;
     expect(mafft.version).toMatch(/^v[0-9]/);
     expect(mafft.imageDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(mafft.image).toBeTruthy();
@@ -158,12 +156,12 @@ describe.each([
 // SARS-CoV-2 lineage in the UK defined by a novel set of spike mutations"
 // (https://virological.org/t/563), in NC_045512.2 coordinates, 1-based.
 describe('OL461693 carries the B.1.1.7-defining changes', () => {
-  const rows = () => new Map(readFastaRows(resolve(EXAMPLES, VARIANTS.directory, 'aligned.fasta')).map(r => [r.id, r.row]));
+  const aligned = new Map(readFastaRows(resolve(EXAMPLES, VARIANTS.directory, 'aligned.fasta')).map(r => [r.id, r.row]));
   /** The reference row is ungapped, so reference position p is alignment column p. */
   const columnOf = (position: number) => position - 1;
 
   it('has an ungapped reference row, so columns are reference coordinates', () => {
-    const reference = rows().get('NC_045512');
+    const reference = aligned.get('NC_045512');
     expect(reference).toBeDefined();
     expect(reference).not.toContain('-');
   });
@@ -175,7 +173,6 @@ describe('OL461693 carries the B.1.1.7-defining changes', () => {
     ['ORF8 Q27stop (C27972T)', 27972, 'C', 'T'],
     ['N S235F (C28977T)', 28977, 'C', 'T'],
   ])('%s', (_change, position, referenceBase, alphaBase) => {
-    const aligned = rows();
     expect(aligned.get('NC_045512')?.[columnOf(position)]).toBe(referenceBase);
     expect(aligned.get('OL461693')?.[columnOf(position)]).toBe(alphaBase);
   });
@@ -184,7 +181,6 @@ describe('OL461693 carries the B.1.1.7-defining changes', () => {
     ['spike HV 69-70 deletion (21765-21770)', 21765, 21770],
     ['spike Y144 deletion (21991-21993)', 21991, 21993],
   ])('%s', (_change, start, end) => {
-    const aligned = rows();
     const span = (id: string) => aligned.get(id)?.slice(columnOf(start), end);
     expect(span('NC_045512')).toMatch(/^[ACGT]+$/);
     expect(span('OL461693')).toBe('-'.repeat(end - start + 1));
