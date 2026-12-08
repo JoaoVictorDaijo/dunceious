@@ -26,7 +26,7 @@ import { extractCodingSequence, translateSequence } from '@/src/domain/bio/seque
 import { conceptualTranslation } from '@/src/domain/bio/translation';
 import type { SeqRecord } from '@/src/domain/bio/types';
 import { handleBioMessage } from '@/src/workers/handlers/bio';
-import { applyAnnotations } from '../bioResponse';
+import { applyAnnotationsReply } from '../bioResponse';
 
 const fixtureDirectory = 'src/core/formats/__tests__/fixtures/ncbi-gff3/';
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -34,7 +34,7 @@ const read = (path: string) => readFileSync(path, 'utf8');
 function attach(record: SeqRecord, content: string) {
   const response = handleBioMessage({ type: 'PARSE_ANNOTATIONS', filename: 'reference.gff3', content });
   if (response.type !== 'ANNOTATIONS_SUCCESS') throw new Error(JSON.stringify(response));
-  const result = applyAnnotations([{ ...record, features: [] }], response.annotations, response.details, response.idMap, response.gffNotices, response.gffLandmarks);
+  const result = applyAnnotationsReply([{ ...record, features: [] }], response);
   expect(result.refusal).toBeUndefined();
   return result;
 }

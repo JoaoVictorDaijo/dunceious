@@ -28,8 +28,10 @@ export function phaseState(feature: BioFeature, segments: FeatureSegment[]): str
   return JSON.stringify([feature.start, feature.end, feature.strand, segments, feature.metadata?.codon_start]);
 }
 
-/** A GFF3 row the origin split cannot read; attachment reports it as a refusal. */
-export class GffCrossingError extends Error {}
+/** A GFF3 row the origin split cannot read: a refusal at attachment, a row error in `parseGFF3`. */
+export class GffCrossingError extends Error {
+  override name = 'GffCrossingError';
+}
 
 /**
  * GFF3 1.26 columns 4-5: a row crossing the origin of a circular landmark ends at its end plus
@@ -39,7 +41,7 @@ export class GffCrossingError extends Error {}
  */
 export function splitExtendedRow(row: Pick<BioFeature, 'type' | 'strand' | 'name'>, original: FeatureSegment, phase: string | undefined, length: number) {
   if (original.start >= length || original.end - length > original.start) {
-    throw new GffCrossingError(`${row.name} has a row ${original.start + 1}..${original.end} that is not one crossing of the ${length}-base origin.`);
+    throw new GffCrossingError(`${row.name} has a row ${original.start + 1}..${original.end} that is not one crossing of the origin of the ${length}-base landmark.`);
   }
   const first: FeatureSegment = { start: original.start, end: length };
   const last: FeatureSegment = { start: 0, end: original.end - length };
@@ -76,7 +78,8 @@ export function finishCdsPhases(feature: BioFeature): void {
  * Reads each row that ends past a circular record's length as crossing the origin, as the declared
  * path in `parseGFF3` does, for files that do not declare the landmark circular. Returns undefined
  * when no row extends. Throws `GffCrossingError` when a row starts past the end or covers more
- * than one turn, or when private order attributes would have to be read across the origin.
+ * than one turn, or when `insdc_written_order` or `insdc_remote` would have to be read across the
+ * origin.
  */
 export function wrapExtendedRows(feature: BioFeature, length: number): BioFeature | undefined {
   const parts = feature.segments ?? [];
@@ -104,9 +107,9 @@ export function wrapExtendedRows(feature: BioFeature, length: number): BioFeatur
     nextPhases.push(...split.phases);
   });
   const wrapped: BioFeature = { ...feature, segments, metadata: { ...metadata, _gffPhases: JSON.stringify(nextPhases) } };
-  // The declared path counts both pieces of a split row in the strand majority; an explicit
-  // parent strand differs from the row majority and stays.
-  if (parts.some(part => part.strand !== undefined) && feature.strand === majorityStrand(parts)) {
+  // Like the declared path, a written insdc_parent_strand wins; otherwise both pieces of a split
+  // row count in the strand majority.
+  if (parts.some(part => part.strand !== undefined) && metadata._gffParentStrand === undefined) {
     wrapped.strand = majorityStrand(segments);
   }
   // Two pieces are never a between-base site.

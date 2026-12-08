@@ -286,29 +286,36 @@ or residue verification is performed: [#250](https://github.com/JoaoVictorDaijo/
 A row of any type that starts at base 1 and carries `Is_circular=true` declares its landmark
 circular, and its end is the landmark length. GFF3 1.26 puts the flag on "the landmark feature"
 without restricting its type; JBrowse 2 reads it the same way (`plugins/gff3/src/originSpanning.ts`
-at `4fb3a16`, keeping the first such row). Attachment refuses `Is_circular=true` rows that disagree
-on the length, a row that disagrees with `##sequence-region`, a declared length that differs from
-the matched record, and a circular declaration or a wrapped feature on a linear record. The parser
-does not split rows against conflicting declarations.
+at `4fb3a16`, keeping the first such row). The parser reads every declaration before it classifies
+source rows, so a shorter `gbkey=Src` region cannot hide one. Attachment refuses `Is_circular=true`
+rows that disagree on the length, a declaration that disagrees with a `##sequence-region` range
+other than `1..length`, a declared length that differs from the matched record, and a circular
+declaration or a wrapped feature on a linear record. The parser does not split rows against
+conflicting declarations.
 
 When the file declares no circular landmark and the matched record is circular, attachment reads a
 row that ends past the record length as an origin crossing (LOC-6) and logs a notice naming the
-features. A row may cover at most one turn: one that ends at its start plus the length covers the
-whole molecule and splits into both origin sides. Attachment refuses a row that starts past the
-end or covers more than one turn, on either path, and refuses such a row when `##sequence-region`
-gives another length or when the feature carries Dunceious ordering attributes
-(`insdc_written_order`, `insdc_remote`). A `gbkey=Src` region that does not span the record attaches
+features. A row may cover at most one turn: one whose span equals the length (1-based end = start
++ length − 1) covers the whole molecule and splits into both origin sides. A row that starts past
+the end or covers more than one turn is a parse error on the declared path and an attachment
+refusal on the undeclared one. Attachment also refuses any row ending past the record length when
+`##sequence-region` is not `1..length`, or when the feature carries Dunceious ordering attributes
+(`insdc_written_order`, `insdc_remote`). A written `insdc_parent_strand` survives the split, as on
+the declared path. A `gbkey=Src` region that does not span the record attaches
 as an ordinary feature and takes the same checks. `Is_circular=false` is read as no declaration:
 GFF3 1.26 defines only the true flag, JBrowse 2 counts only `true`, and CLC Genomics Workbench
-25.0.3 takes topology from the reference sequence. GenomeTools 1.6.7 (`gff3_in_stream.c`) refuses
-any other value; Dunceious follows the majority. The entire attachment is refused before any annotations or source details are
+25.0.3 takes topology from the reference sequence. GenomeTools 1.6.7 (`gff3_parser.c`) refuses
+any other value; Dunceious follows the majority.
+
+Every refusal above rejects the entire attachment before any annotations or source details are
 applied.
 
 GFF3 1.26 allows coordinates beyond a `##sequence-region` range only when the landmark carries
 `Is_circular`. Reading extended rows on an undeclared landmark follows NCBI's
 ["Origin-spanning features"](https://www.ncbi.nlm.nih.gov/datasets/docs/v2/reference-docs/file-formats/annotation-files/about-ncbi-gff3/#origin-spanning-features)
 examples, which show such rows with only `##sequence-region`, and CLC, which accepts them for a
-circular reference. GenomeTools 1.6.7 refuses them. NCBI's own files declare `Is_circular=true` on the `region` row.
+circular reference. GenomeTools 1.6.7 refuses them when `##sequence-region` is present (its default
+region check). NCBI's own files declare `Is_circular=true` on the `region` row.
 
 **Owner decision 2026-12-08** ([#332](https://github.com/JoaoVictorDaijo/dunceious/issues/332)):
 split undeclared extended rows on a circular record, accept `Is_circular=true` on any base-1 row,

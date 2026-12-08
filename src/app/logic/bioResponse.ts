@@ -24,7 +24,7 @@ import { makeUniqueId, sanitizeId } from '@/src/app/logic/idHelpers';
 import { DETAIL_QUALIFIER, readDetails, writeDetails, isDetailEdited } from '@/src/domain/bio/details';
 import { findSessionTypeConflict, isGappedCopyOf, type SessionTypeConflict } from '@/src/domain/bio/sequence';
 import { GffCrossingError, wrapExtendedRows, type GffImportNotice, type GffLandmark, type GffSourceRegion } from '@/src/core/formats/gff3';
-import type { BatchIdMap, FastaAlignedRecord } from '@/src/workers/protocol';
+import type { AnnotationsSuccessResponse, BatchIdMap, FastaAlignedRecord } from '@/src/workers/protocol';
 
 const detailQualifiers = new Set([...Object.values(DETAIL_QUALIFIER), 'country', 'nat-host', 'collection-date']);
 
@@ -151,19 +151,20 @@ export function applyParseSuccess(
 }
 
 /**
- * Refuses a circular declaration that disagrees with itself, with `##sequence-region` or with the
- * matched record's length or topology, and a wrapped feature on a linear record.
+ * Refuses `Is_circular=true` rows that disagree with each other, with `##sequence-region` or with
+ * the matched record's length or topology, and a wrapped feature on a linear record.
  */
 function topologyRefusal(
-  id: string, record: SeqRecord, items: (BioFeature | QuantitativeTrack)[], landmark: GffLandmark = {},
+  id: string, record: SeqRecord, items: (BioFeature | QuantitativeTrack)[], landmark: GffLandmark,
 ): string | undefined {
   const length = record.sequence.length;
   const declared = landmark.circularLengths ?? [];
   if (declared.length > 1) {
     return `GFF3 landmark ${id} has Is_circular=true rows ending at ${declared.join(' and ')}, which disagree on its length.`;
   }
-  if (declared.length === 1 && landmark.length !== undefined && declared[0] !== landmark.length) {
-    return `GFF3 landmark ${id} has an Is_circular=true row ending at ${declared[0]}, but its ##sequence-region gives ${landmark.length} bases.`;
+  const region = landmark.sequenceRegion;
+  if (declared.length === 1 && region && (region.start !== 1 || region.end !== declared[0])) {
+    return `GFF3 landmark ${id} has an Is_circular=true row ending at ${declared[0]}, but its ##sequence-region gives ${region.start}..${region.end}.`;
   }
   if (declared.length === 1 && declared[0] !== length) {
     return `GFF3 landmark ${id} declares Is_circular=true for ${declared[0]} bases, but sequence ${record.id} has ${length}.`;
@@ -181,9 +182,16 @@ function topologyRefusal(
  * matched circular record supplies the topology when the file declares none.
  */
 function readUndeclaredCrossings(
-  id: string, record: SeqRecord, items: (BioFeature | QuantitativeTrack)[], landmark: GffLandmark = {},
+  id: string, record: SeqRecord, items: (BioFeature | QuantitativeTrack)[], landmark: GffLandmark,
 ): { items: (BioFeature | QuantitativeTrack)[]; warning?: string } | { refusal: string } {
   const length = record.sequence.length;
+  const region = landmark.sequenceRegion;
+  if (region && (region.start !== 1 || region.end !== length)) {
+    const past = items.filter((item): item is BioFeature => !('data' in item) && item.end > length).map(item => item.name);
+    if (past.length) {
+      return { refusal: `GFF3 landmark ${id} has ##sequence-region ${region.start}..${region.end}, but sequence ${record.id} has ${length} bases, so rows ending past base ${length} cannot be read as origin crossings: ${past.join(', ')}.` };
+    }
+  }
   const crossed: string[] = [];
   try {
     const read = items.map(item => {
@@ -194,9 +202,6 @@ function readUndeclaredCrossings(
       return wrapped;
     });
     if (crossed.length === 0) return { items };
-    if (landmark.length !== undefined && landmark.length !== length) {
-      return { refusal: `GFF3 landmark ${id} is ${landmark.length} bases long, but sequence ${record.id} has ${length}, so rows ending past base ${length} cannot be read as origin crossings: ${crossed.join(', ')}.` };
-    }
     const names = crossed.length === 1 ? `${crossed[0]} ends` : `${crossed.length} features end`;
     return {
       items: read,
@@ -210,11 +215,19 @@ function readUndeclaredCrossings(
 }
 
 function readTopology(
-  id: string, record: SeqRecord, items: (BioFeature | QuantitativeTrack)[], landmark?: GffLandmark,
+  id: string, record: SeqRecord, items: (BioFeature | QuantitativeTrack)[], landmark: GffLandmark,
 ): ReturnType<typeof readUndeclaredCrossings> {
   const refusal = topologyRefusal(id, record, items, landmark);
   if (refusal) return { refusal };
-  return record.isCircular ? readUndeclaredCrossings(id, record, items, landmark) : { items };
+  const read = record.isCircular ? readUndeclaredCrossings(id, record, items, landmark) : { items };
+  if ('refusal' in read) return read;
+  // The parser keeps a written parent strand only for the origin split above.
+  const settled = read.items.map(item => {
+    if ('data' in item || item.metadata?._gffParentStrand === undefined) return item;
+    const { _gffParentStrand: _, ...metadata } = item.metadata;
+    return { ...item, metadata };
+  });
+  return { ...read, items: settled };
 }
 
 /** Appends parsed sequence records after the workspace's molecule-category check (`findSessionTypeConflict`). */
@@ -240,6 +253,14 @@ function matchLandmark(prev: SeqRecord[], id: string, idMap?: BatchIdMap): SeqRe
   if (matches.length === 0) matches = prev.filter(r => r.name === id || r.accession === id);
   if (matches.length === 0) matches = prev.filter(r => r.id === sanitizeId(id));
   return matches;
+}
+
+/** Attaches a worker reply whole, so the GFF3 declarations it carries cannot be left out. */
+export function applyAnnotationsReply(
+  prev: SeqRecord[],
+  reply: Pick<AnnotationsSuccessResponse, 'annotations' | 'details' | 'idMap' | 'gffNotices' | 'gffLandmarks'>,
+): ReturnType<typeof applyAnnotations> {
+  return applyAnnotations(prev, reply.annotations, reply.details, reply.idMap, reply.gffNotices, reply.gffLandmarks);
 }
 
 /** Batch ownership takes precedence over workspace aliases; ambiguous matches are refused. */
@@ -276,7 +297,7 @@ export function applyAnnotations(
     // A source region that does not span the record attaches as an ordinary feature, so it takes the same checks.
     const wholeSource = candidate && candidate.start === 0 && candidate.end === record.sequence.length;
     const checked = candidate && !wholeSource ? [...parsed, candidate.feature] : parsed;
-    const topology = readTopology(id, record, checked, Object.hasOwn(gffLandmarks, id) ? gffLandmarks[id] : undefined);
+    const topology = readTopology(id, record, checked, Object.hasOwn(gffLandmarks, id) ? gffLandmarks[id] : {});
     if ('refusal' in topology) return { next: prev, totalAdded: 0, unmatched: [], warnings: [], refusal: topology.refusal };
     const items = topology.items;
     if (topology.warning) warnings.push(`${record.id}: ${topology.warning}`);

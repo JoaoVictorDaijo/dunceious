@@ -26,7 +26,7 @@ import { unplacedSummary } from '@/src/domain/bio/quantitativeTracks';
 import { refusedGenBankIds, importLog, type ImportDiagnosticFile } from '@/src/app/logic/genbankImport';
 import { sanitizeId } from '@/src/app/logic/idHelpers';
 import type { BioWorkerResponse, FastaAlignedRecord, ParseFastaSuccessResponse, ParseGenBankRefusedResponse, ParseGenBankSuccessResponse } from '@/src/workers/protocol';
-import { applyParseResponse, applyAnnotations, logAttachedTranslationWarning, applyFastaAndLog, MixedFastaError, remotePartsWarning, type GapRemoval } from '@/src/app/logic/bioResponse';
+import { applyParseResponse, applyAnnotationsReply, logAttachedTranslationWarning, applyFastaAndLog, MixedFastaError, remotePartsWarning, type GapRemoval } from '@/src/app/logic/bioResponse';
 
 /** A pending FASTA consent preview; token identifies one exactly-once choice. */
 export interface GapNotice { token: number; fileName: string; records: GapRemoval[] }
@@ -141,9 +141,7 @@ function receiveAnnotations(msg: Extract<BioWorkerResponse, { type: 'ANNOTATIONS
   }
   let annotationRefusal: string | undefined;
   setRecords(prev => {
-    const { next, totalAdded, unmatched, warnings, refusal } = applyAnnotations(
-      prev, msg.annotations, msg.details, msg.idMap, msg.gffNotices, msg.gffLandmarks,
-    );
+    const { next, totalAdded, unmatched, warnings, refusal } = applyAnnotationsReply(prev, msg);
     if (refusal) { annotationRefusal = refusal; addLog(`ERROR: Annotation import refused: ${refusal}`); return prev; }
     logAttachedTranslationWarning(prev, next, addLog);
     for (const warning of warnings) addLog(`WARNING: ${warning}`);
