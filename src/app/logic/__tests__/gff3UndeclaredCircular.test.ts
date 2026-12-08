@@ -256,3 +256,11 @@ it('reads ##sequence-region with trailing space and refuses a second, different 
     type: 'ERROR', error: 'GFF3 line 3: a second ##sequence-region for x gives 1..12, but an earlier one gives 2..12.',
   });
 });
+
+it('keeps the two rows of an order() feature that covers the whole circle', () => {
+  const rows = ['x\t.\tmisc_feature\t9\t12\t.\t+\t.\tID=o;part=1;insdc_operator=order', 'x\t.\tmisc_feature\t1\t8\t.\t+\t.\tID=o;part=2;insdc_operator=order'];
+  const result = attach(record(true), declared(rows));
+  expect(byId(result.next[0], 'o')).toMatchObject({ operator: 'order', segments: [{ start: 8, end: 12 }, { start: 0, end: 8 }] });
+  const exported = exportToGff3(result.next).text.split('\n').filter(line => line.includes('Name=o;'));
+  expect(exported.map(line => line.split('\t').slice(3, 5).join('..'))).toEqual(['9..12', '1..8']);
+});
