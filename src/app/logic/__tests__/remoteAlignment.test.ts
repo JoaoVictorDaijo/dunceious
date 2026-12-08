@@ -346,6 +346,14 @@ describe('remote alignment submission edges', () => {
 });
 
 describe('remote alignment cancellation', () => {
+  it('cancels before contacting EBI when the signal is already aborted', async () => {
+    const h = setup();
+    h.controller.abort();
+    await h.run();
+    for (const request of Object.values(h.client)) expect(request).not.toHaveBeenCalled();
+    expect(h.states.at(-1)).toMatchObject({ phase: 'cancelled', jobId: undefined });
+  });
+
   it.each([
     ['before EBI answers', offline, undefined],
     ['after EBI answers', ok('job-7'), 'job-7'],
