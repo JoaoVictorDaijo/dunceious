@@ -133,8 +133,11 @@ describe('examples/nucleotide/coronaviruses', () => {
   });
 
   it('translates every CDS, frameshifted ORF1ab included, to its stored /translation', () => {
-    for (const r of records) {
-      for (const f of cdsOf(r).filter(f => f?.metadata?.translation)) expect(translate(f, r), `${r.id} ${f.name}`).toBe(f?.metadata?.translation);
+    const translated = records.map(r => cdsOf(r).filter(f => f?.metadata?.translation));
+    // Counted CDS feature entries with a /translation qualifier in each GenBank file, in set order.
+    expect(translated.map(features => features.length)).toEqual([12, 15, 11]);
+    for (const [i, r] of records.entries()) {
+      for (const f of translated[i]) expect(translate(f, r), `${r.id} ${f.name}`).toBe(f?.metadata?.translation);
     }
   });
 
@@ -195,6 +198,8 @@ describe('examples/nucleotide/t7-phages', () => {
   });
 
   it('flags no CDS as broken in any of the three genomes', () => {
+    // Counted CDS feature-key lines in each GenBank file, in set order.
+    expect(records.map(r => cdsOf(r).length)).toEqual([60, 55, 55]);
     for (const r of records) expect(cdsOf(r).filter(f => hasEarlyStop(f, r)).map(f => f.name), r.id).toEqual([]);
   });
 
@@ -245,10 +250,16 @@ describe('examples/nucleotide/t4-phages', () => {
   it('translates every reverse-strand split CDS to its stored /translation', () => {
     const split = cdsOf(t4).filter(f => (f.segments?.length ?? 0) > 1);
     expect(split).toHaveLength(4);
-    for (const f of split) expect(translate(f, t4), f.name).toBe(f?.metadata?.translation);
+    for (const f of split) {
+      // All four split CDS locations in the T4 fixture use complement(join(...)).
+      expect(f.strand, f.name).toBe(-1);
+      expect(translate(f, t4), f.name).toBe(f?.metadata?.translation);
+    }
   });
 
   it('flags no CDS as broken across all three genomes', () => {
+    // Counted CDS feature-key lines in each GenBank file, in set order.
+    expect(records.map(r => cdsOf(r).length)).toEqual([278, 265, 237]);
     for (const r of records) expect(cdsOf(r).filter(f => hasEarlyStop(f, r)).map(f => f.name), r.id).toEqual([]);
   });
 
