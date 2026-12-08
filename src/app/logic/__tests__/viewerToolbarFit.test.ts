@@ -21,7 +21,7 @@
 import { expect, it } from 'vitest';
 import { chooseViewerToolbarStep } from '../viewerToolbarFit';
 
-const measured = { available: 900, minimapPreferred: 300, gap: 8,
+const measured = { minimapPreferred: 300, gap: 8,
   controls: { full: 500, compareCompact: 450, iconActions: 350, noReadout: 250 } };
 
 it.each([

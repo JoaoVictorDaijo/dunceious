@@ -22,31 +22,19 @@ import { describe, it, expect } from 'vitest';
 import { ENV_PALETTE, envAccentVars, resolveEnvAccent } from '../environment';
 
 describe('resolveEnvAccent', () => {
-  it('is none when no molecule is loaded, regardless of tab', () => {
-    expect(resolveEnvAccent('alignment', null)).toBe('none');
-    expect(resolveEnvAccent('features', null)).toBe('none');
-  });
-
-  it('is the molecule environment in the viewport', () => {
-    expect(resolveEnvAccent('alignment', 'nucleotide')).toBe('nucleotide');
-    expect(resolveEnvAccent('alignment', 'protein')).toBe('protein');
-  });
-
-  it('is hub in the Annotation Hub when a molecule is loaded', () => {
-    expect(resolveEnvAccent('features', 'nucleotide')).toBe('hub');
-    expect(resolveEnvAccent('features', 'protein')).toBe('hub');
+  it.each([
+    ['alignment', null, 'none'],
+    ['features', null, 'none'],
+    ['alignment', 'nucleotide', 'nucleotide'],
+    ['alignment', 'protein', 'protein'],
+    ['features', 'nucleotide', 'hub'],
+    ['features', 'protein', 'hub'],
+  ] as const)('uses %s with %s to select %s', (tab, molecule, expected) => {
+    expect(resolveEnvAccent(tab, molecule)).toBe(expected);
   });
 });
 
 describe('env palette', () => {
-  it('covers all four environments with three hex tokens each', () => {
-    for (const env of ['nucleotide', 'protein', 'hub', 'none'] as const) {
-      for (const slot of ['env', 'env2', 'env3'] as const) {
-        expect(ENV_PALETTE[env][slot]).toMatch(/^#[0-9a-fA-F]{6}$/);
-      }
-    }
-  });
-
   it('keeps every env accent legible as text on the chrome and under slate-950 text', () => {
     const luminance = (hex: string) => {
       const [r, g, b] = [1, 3, 5].map(i => {

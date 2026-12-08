@@ -27,6 +27,7 @@ const measured: TopBarMeasurements = {
   toolsWidth: { 'layers-full': 557, 'layers-tight': 540, 'layers-short': 470, 'layers-menu': 270 },
 };
 const at = (barWidth: number) => ({ ...measured, barWidth });
+const viewportFit = (width: number) => chooseTopBarStep(at(width), 'viewport');
 
 describe('chooseTopBarStep', () => {
   it('chooses centred at 1920', () => {
@@ -36,7 +37,7 @@ describe('chooseTopBarStep', () => {
     expect(fit.fits).toBe(true);
   });
   it('slides left before giving anything up', () => {
-    const fit = chooseTopBarStep(at(1440), 'viewport');
+    const fit = viewportFit(1440);
     expect(fit.step.id).toBe('slide');
     expect(fit.switcherLeft).toBeLessThan(548);
     expect(fit.switcherLeft).toBeGreaterThanOrEqual(433);
@@ -44,17 +45,17 @@ describe('chooseTopBarStep', () => {
   it('keeps the order as the bar shrinks', () => {
     let previous = -1;
     for (let width = 1920; width >= 680; width -= 2) {
-      const fit = chooseTopBarStep(at(width), 'viewport');
+      const fit = viewportFit(width);
       const index = TOP_BAR_STEPS.findIndex(step => step.id === fit.step.id);
       expect(index).toBeGreaterThanOrEqual(previous);
       previous = index;
     }
   });
   it('is stateless', () => {
-    const alone = chooseTopBarStep(at(1300), 'viewport');
-    chooseTopBarStep(at(900), 'viewport');
-    expect(chooseTopBarStep(at(1300), 'viewport')).toEqual(alone);
-    expect(chooseTopBarStep(at(1300), 'viewport')).toEqual(alone);
+    const alone = viewportFit(1300);
+    viewportFit(900);
+    expect(viewportFit(1300)).toEqual(alone);
+    expect(viewportFit(1300)).toEqual(alone);
   });
   it('may sit right of centre when the brand reaches past it', () => {
     const fit = chooseTopBarStep({ ...at(1200), brandWidth: { withSlogan: 700, withoutSlogan: 700, toggleOnly: 40 } }, 'viewport');

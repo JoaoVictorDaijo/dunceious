@@ -79,8 +79,8 @@ describe.each([{ tab: 'sequences', header: 141, folded: 96 }, { tab: 'features',
     const short = [...group('first', header), ...group('second', header, 1), ...group('third', header)];
     const bounds = listBounds(short, 700);
     const start = header + 880;
-    const entry = short[action === 'row' ? 22 : 21];
-    const offset = action === 'rail' ? start : jumpOffset(entry, bounds.starts[action === 'row' ? 22 : 21], start, 44, 700, bounds.maxOffset);
+    const index = action === 'row' ? 22 : 21;
+    const offset = action === 'rail' ? start : jumpOffset(short[index], bounds.starts[index], start, 44, 700, bounds.maxOffset);
     expect(offset).toBe(start);
     const hold = { key: 'second', offset };
     expect(sectionsAt(short, bounds.starts, keys, 700, offset, hold).current).toBe('second');
@@ -110,8 +110,9 @@ describe('pinned geometry', () => {
     { offset: 97, overlayHeight: 44, compactProgress: 1 },
     { offset: 141, overlayHeight: 44, compactProgress: 1 },
   ])('cross-fades over forty pixels and floors the overlay at the slim height: $offset', ({ offset, overlayHeight, compactProgress }) => {
-    expect(at(offset)).toMatchObject({ overlayHeight, compactProgress, top: 0 });
-    expect(1 - at(offset).compactProgress).toBe(1 - compactProgress);
+    const overlay = at(offset);
+    expect(overlay).toMatchObject({ overlayHeight, compactProgress, top: 0 });
+    expect(1 - overlay.compactProgress).toBe(1 - compactProgress);
   });
 
   it('pushes the compact bar off at the card end before the next header becomes visible', () => {
@@ -176,11 +177,11 @@ describe('bounds and jumps', () => {
     expect(sectionsAt(entries, bounds.starts, keys, 180, offset, { key: 'third', offset }).current).toBe('third');
   });
 
+  const holdEntries = [...group('first', 96, 0), ...group('second', 141)];
+  const holdBounds = listBounds(holdEntries, 700);
   it.each([-3, -2, 0, 2, 3])('validates jump holds on both sides of the landing: %s', delta => {
-    const entries = [...group('first', 96, 0), ...group('second', 141)];
-    const bounds = listBounds(entries, 700);
     const held = Math.abs(delta) <= 2;
-    expect(sectionsAt(entries, bounds.starts, keys, 700, 20 + delta, { key: 'first', offset: 20 })).toMatchObject({ current: held ? 'first' : 'second', jumpLanding: held ? { key: 'first', offset: 20 } : null });
+    expect(sectionsAt(holdEntries, holdBounds.starts, keys, 700, 20 + delta, { key: 'first', offset: 20 })).toMatchObject({ current: held ? 'first' : 'second', jumpLanding: held ? { key: 'first', offset: 20 } : null });
   });
 });
 

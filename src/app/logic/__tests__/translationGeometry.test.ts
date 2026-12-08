@@ -72,7 +72,8 @@ it.each(moveCases)('compares the explicit move shape: $name', row => {
   expect(JSON.stringify(record)).toBe(snapshot);
 });
 
-const state = (records: SeqRecord[]) => ({ records, featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false });
+const encodeProject = (records: SeqRecord[]) =>
+  serializeProject({ records, featureColors: {}, showAnnotations: true, showTranslation: true, showConservation: false });
 const recordWith = (values: string[]): SeqRecord => ({ id: 'r', name: 'r', sequence: 'ATGTGATAA', features: [{ type: 'CDS', name: 'c', start: 0, end: 9, strand: 1, segments: parts([0,9]), metadata: { transl_table: '999', translation: 'MU', _translationSource: 'imported' }, translationExceptions: values }] });
 const genbank = (values: string[]) => `LOCUS       r 9 bp DNA linear
 FEATURES             Location/Qualifiers
@@ -99,7 +100,7 @@ it.each([
   if (!imported.findings) throw new Error('missing import findings');
   expect(imported.findings.filter(f => f.message.includes('conflicting residues'))).toHaveLength(losses);
   const logs: string[] = [];
-  const loaded = parseProject(serializeProject(state([record])), message => logs.push(message));
+  const loaded = parseProject(encodeProject([record]), message => logs.push(message));
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) throw new Error(loaded.message);
   expect(loaded.project.records[0].features[0].translationExceptions).toEqual(expected);
@@ -131,7 +132,7 @@ it.each([109,105])('uses geometry for selection and project round-trip with tabl
   expect(sliced.records[0].features[0].translationExceptions).toEqual(end === 109 ? [sec] : []);
   if (end === 109) expect(sliced.losses).toEqual([]);
   else expect(sliced.losses).toMatchObject([{ feature: 'c' }, { raw: '(pos:104..106,aa:Sec)', reason: expect.stringMatching(/lost entry bases 106/) }]);
-  const loaded = parseProject(serializeProject(state(sliced.records)), () => {});
+  const loaded = parseProject(encodeProject(sliced.records), () => {});
   expect(loaded.ok).toBe(true);
   if (!loaded.ok) throw new Error(loaded.message);
   expect(loaded.project.records[0].features[0].translationExceptions).toEqual(end === 109 ? [sec] : []);
@@ -173,7 +174,7 @@ it.each([
   expect(selected.records[0].features[0].metadata?.translation).toBe(row.protein);
   expect(selected.records[0].features[0].metadata?._translationSource).toBe(row.protein === undefined ? 'removed' : 'computed');
   expect(selected.records[0].features[0].metadata?.codon_start).toBe('1');
-  const opened = parseProject(serializeProject(state(selected.records)), () => {});
+  const opened = parseProject(encodeProject(selected.records), () => {});
   expect(opened.ok).toBe(true);
   if (!opened.ok) throw new Error(opened.message);
   expect(opened.project.records[0].features[0].translationExceptions).toEqual(row.kept);
@@ -192,7 +193,7 @@ it('validates a retained break using the adjusted selection frame', () => {
     segments: [{ start: 0, end: 8, partialStart: true }],
     metadata: { codon_start: '3', translation: 'U', _translationSource: 'computed' },
   });
-  const opened = parseProject(serializeProject(state(selected.records)), () => {});
+  const opened = parseProject(encodeProject(selected.records), () => {});
   expect(opened.ok).toBe(true);
   if (!opened.ok) throw new Error(opened.message);
   expect(conceptualTranslation(opened.project.records[0].features[0], opened.project.records[0])).toMatchObject({ status: 'ok', residues: 'U' });
@@ -233,7 +234,7 @@ ORIGIN
   const saved = saveEditedFeature([record], 'r', 0, { ...feature, end: 6, segments: parts([0, 6]), locationString: undefined }, m => saveNotices.push(m));
   expect(saved[0].features[0].metadata?.translation).toBe('MK');
   const selection = sliceRecordsBySelection([record], 0, 6);
-  const reopened = parseProject(serializeProject(state(selection.records)));
+  const reopened = parseProject(encodeProject(selection.records));
   expect(reopened.ok).toBe(true);
   if (!reopened.ok) throw new Error(reopened.message);
   const notice = /\/protein_id.*AAA12345\.1/;
@@ -252,7 +253,7 @@ it('omits a clipped one-part order CDS from a reopened project', () => {
     { ...parseLocation('order(1..6,10..12)'), type: 'CDS', name: 'ordered' },
   ] };
   const selection = sliceRecordsBySelection([record], 0, 6);
-  const reopened = parseProject(serializeProject(state(selection.records)));
+  const reopened = parseProject(encodeProject(selection.records));
   expect(reopened.ok).toBe(true);
   if (!reopened.ok) throw new Error(reopened.message);
   const [selected] = reopened.project.records;
@@ -281,7 +282,7 @@ it.each([
     { ...parseLocation(locationString), locationString, type: 'CDS', name: 'wrapped' },
   ] };
   const selected = sliceRecordsBySelection([record], 0, 12);
-  const reopened = parseProject(serializeProject(state(selected.records)));
+  const reopened = parseProject(encodeProject(selected.records));
   expect(reopened.ok).toBe(true);
   if (!reopened.ok) throw new Error(reopened.message);
   const [restored] = reopened.project.records;
@@ -316,7 +317,7 @@ ORIGIN
   const { features, details } = parseGFF3(exportToGff3([edited]).text);
   const gff3 = applyAnnotations([{ ...edited, features: [] }], features, details);
   expect(gff3.refusal).toBeUndefined();
-  const project = parseProject(serializeProject(state([edited])));
+  const project = parseProject(encodeProject([edited]));
   if (!project.ok) throw new Error(project.message);
 
   expect(genbank.features.find(feature => feature.type === 'CDS')).toMatchObject({

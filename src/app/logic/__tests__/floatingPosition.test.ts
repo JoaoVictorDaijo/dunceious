@@ -25,15 +25,12 @@ const size = { width: 200, height: 48 };
 const viewport = { width: 1000, height: 800 };
 
 it.each([
-  [{ x: -30, y: -1 }, { x: 0, y: 0 }],
-  [{ x: 999, y: 900 }, { x: 800, y: 752 }],
-  [{ x: 123.5, y: 456 }, { x: 123.5, y: 456 }],
-])('clamps %o to visible bounds', (point, expected) => {
-  expect(clampPosition(point, size, viewport)).toEqual(expected);
-});
-
-it('anchors oversized content at the origin rather than producing negative coordinates', () => {
-  expect(clampPosition({ x: 20, y: 30 }, size, { width: 100, height: 20 })).toEqual({ x: 0, y: 0 });
+  [{ x: -30, y: -1 }, viewport, { x: 0, y: 0 }],
+  [{ x: 999, y: 900 }, viewport, { x: 800, y: 752 }],
+  [{ x: 123.5, y: 456 }, viewport, { x: 123.5, y: 456 }],
+  [{ x: 20, y: 30 }, { width: 100, height: 20 }, { x: 0, y: 0 }],
+])('clamps %o in %o to %o', (point, bounds, expected) => {
+  expect(clampPosition(point, size, bounds)).toEqual(expected);
 });
 
 it.each([
@@ -52,8 +49,12 @@ it('clamps a keyboard step at the edge', () => {
 });
 
 it('restores fitting positions, including an exact edge, and resets invalid positions to the corner', () => {
-  expect(restorePosition({ x: 800, y: 752 }, size, viewport)).toEqual({ x: 800, y: 752 });
-  expect(restorePosition({ x: 801, y: 400 }, size, viewport)).toEqual({ x: 780, y: 720 });
-  expect(restorePosition(null, size, viewport)).toEqual({ x: 780, y: 720 });
-  expect(restorePosition(null, size, { width: 210, height: 60 })).toEqual({ x: 0, y: 0 });
+  for (const [point, bounds, expected] of [
+    [{ x: 800, y: 752 }, viewport, { x: 800, y: 752 }],
+    [{ x: 801, y: 400 }, viewport, { x: 780, y: 720 }],
+    [null, viewport, { x: 780, y: 720 }],
+    [null, { width: 210, height: 60 }, { x: 0, y: 0 }],
+  ] as const) {
+    expect(restorePosition(point, size, bounds)).toEqual(expected);
+  }
 });

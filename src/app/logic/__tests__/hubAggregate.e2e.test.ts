@@ -18,34 +18,27 @@
  * along with Dunceious.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { parseGenBank } from '@/src/core/genbank/index';
 import { buildSequenceSections, type HubFilters } from '@/src/app/logic/hubModel';
-import type { SeqRecord } from '@/src/domain/bio/types';
 import { EXAMPLES, loadExample } from '@/src/core/__tests__/fixtures/examples';
 
-
 describe('Annotation Hub aggregate — influenza-a-pr8-8segments.gb', () => {
-  const content = loadExample(EXAMPLES.influenzaPr8);
-  let records: SeqRecord[];
-  beforeAll(() => {
-    records = parseGenBank(content).records;
-  });
+  const records = parseGenBank(loadExample(EXAMPLES.influenzaPr8)).records;
+  const filters: HubFilters = { query: '', types: new Set(), strand: 'all', sequenceQuery: '', needsAttention: false };
+  const sections = () => buildSequenceSections(records, filters, { grouped: false }, 'load');
 
   it('renders one header per sequence and one row per annotation', () => {
-    const filters: HubFilters = { query: '', types: new Set(), strand: 'all', sequenceQuery: '', needsAttention: false };
-    const items = buildSequenceSections(records, filters, { grouped: false }, 'load');
-    const headers = items;
+    const items = sections();
     const featureRows = items.flatMap(section => section.rows);
 
-    expect(headers).toHaveLength(8);
+    expect(items).toHaveLength(8);
     expect(featureRows).toHaveLength(28);
     expect(featureRows.length).toBe(records.reduce((acc, r) => acc + r.features.filter(f => f.type !== 'source').length, 0));
   });
 
   it('groups every feature under its own record header', () => {
-    const filters: HubFilters = { query: '', types: new Set(), strand: 'all', sequenceQuery: '', needsAttention: false };
-    const items = buildSequenceSections(records, filters, { grouped: false }, 'load');
+    const items = sections();
     for (const r of records) {
       const section = items.find(item => item.record.id === r.id);
       expect(section).toBeDefined();
