@@ -24,6 +24,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@/src/app/testing/renderHarness';
 import { createLocalSearchHandler } from '@/src/workers/handlers/localSearch';
 import type { LocalSearchRequest, LocalSearchResponse, LocalSearchResult } from '@/src/workers/protocol';
+import type { LocalEngineBytes } from '../../lib/localEngineModule';
 import { useLocalSearchPool } from '../useLocalSearchPool';
 class InProcessWorker {
   static instances: InProcessWorker[] = [];
@@ -61,12 +62,17 @@ const request = { query: 'AA', scoring: 'EDNAFULL' as const, moleculeType: 'dna'
   records: [{ id: 'a', sequence: 'AAAT' }, { id: 'b', sequence: 'TTAA' }], strand: 'both' as const };
 beforeEach(() => { InProcessWorker.instances = []; InProcessWorker.failSearchAt = null; InProcessWorker.pause = false; InProcessWorker.events = []; vi.stubGlobal('Worker', InProcessWorker); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+async function setup(moduleBytes: LocalEngineBytes = bytes) {
+  const h = renderHook(() => useLocalSearchPool(moduleBytes));
+  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  return h;
+}
+
 it('returns identical results with one and four members despite completion order', async () => {
   const outcomes: LocalSearchResult[] = [];
   for (const concurrency of [2, 5]) {
     vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(concurrency);
-    const h = renderHook(() => useLocalSearchPool(bytes));
-    await waitFor(() => expect(h.result.current.ready).toBe(true));
+    const h = await setup();
     let result!: LocalSearchResult;
     await act(async () => { result = await h.result.current.run(request, () => {}); });
     outcomes.push(result);
@@ -78,8 +84,7 @@ it('returns identical results with one and four members despite completion order
 it('returns identical results with the SSW and scalar score passes', async () => {
   const outcomes: LocalSearchResult[] = [];
   for (const moduleBytes of [bytes, sswBytes]) {
-    const h = renderHook(() => useLocalSearchPool(moduleBytes));
-    await waitFor(() => expect(h.result.current.ready).toBe(true));
+    const h = await setup(moduleBytes);
     let result!: LocalSearchResult;
     await act(async () => { result = await h.result.current.run(request, () => {}); });
     outcomes.push(result);
@@ -91,8 +96,7 @@ it('returns identical results with the SSW and scalar score passes', async () =>
   expect(inits.some(m => m.type === 'init' && m.scoreWasm?.byteLength === sswBytes.score.byteLength)).toBe(true);
 });
 it('cancels, retires every member and initializes replacements from bytes', async () => {
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   const old = [...InProcessWorker.instances];
   let rejected: Promise<unknown>;
   act(() => { rejected = h.result.current.run(request, () => {}).catch(e => e.name); h.result.current.cancel(); });
@@ -102,8 +106,7 @@ it('cancels, retires every member and initializes replacements from bytes', asyn
   expect(InProcessWorker.instances.length).toBe(old.length * 2);
 });
 it('rejects a member failure and ignores old request IDs', async () => {
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   let rejected: Promise<unknown>;
   act(() => {
     rejected = h.result.current.run(request, () => {}).catch(e => e.message);
@@ -113,8 +116,7 @@ it('rejects a member failure and ignores old request IDs', async () => {
   expect(await rejected!).toContain('member broke');
 });
 it('skips invalid nucleotide records before scheduling and never makes reverse protein jobs', async () => {
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   let result!: LocalSearchResult;
   await act(async () => { result = await h.result.current.run({ ...request, records: [{ id: 'bad', sequence: 'A*.' }] }, () => {}); });
   expect(result.counts).toMatchObject({ streams: 0, skippedRecords: [{ recordId: 'bad', characters: ['*', '.'] }] });
@@ -124,8 +126,7 @@ it('skips invalid nucleotide records before scheduling and never makes reverse p
 });
 
 it('waits for replacement readiness when restarting in the same render', async () => {
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   let first!: Promise<unknown>;
   let replacement!: Promise<LocalSearchResult>;
   act(() => {
@@ -142,8 +143,7 @@ it('waits for replacement readiness when restarting in the same render', async (
 
 it('dispatches one stream at a time from the shared queue and broadcasts only rising bounds', async () => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   await act(async () => { await h.result.current.run(request, () => {}); });
   const messages = InProcessWorker.instances[0].sent;
   const searches = messages.filter(m => m.type === 'search');
@@ -162,8 +162,7 @@ it('dispatches one stream at a time from the shared queue and broadcasts only ri
 it('does not publish partial results and cancels after a streamed hit', async () => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
   InProcessWorker.pause = true;
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   let settled = false;
   let result!: Promise<string>;
   act(() => { result = h.result.current.run(request, () => {}).then(() => { settled = true; return 'resolved'; }, e => { settled = true; return e.name; }); });
@@ -179,8 +178,7 @@ it('does not publish partial results and cancels after a streamed hit', async ()
 it.each([1, 2])('reports search dispatch failure for queued stream %i', async failAt => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
   InProcessWorker.failSearchAt = failAt;
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   let error!: unknown;
   await act(async () => { error = await h.result.current.run(request, () => {}).catch(e => e); });
   expect(error).toBeInstanceOf(Error);
@@ -192,8 +190,7 @@ it.each([1, 2])('reports search dispatch failure for queued stream %i', async fa
 
 it('raises the live score bound when a later stream improves the global best', async () => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   let result!: LocalSearchResult;
   await act(async () => {
     result = await h.result.current.run({ ...request, query: 'AAAA', strand: 'fwd', limit: 1, filters: { minIdentity: 100, minQueryCoverage: null },
@@ -210,8 +207,7 @@ it('raises the live score bound when a later stream improves the global best', a
 it.each(['hit', 'progress', 'stream-done'] as const)('rejects an unassigned %s response', async type => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
   InProcessWorker.pause = true;
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   let rejected!: Promise<unknown>;
   act(() => { rejected = h.result.current.run(request, () => {}).catch(e => e.message); });
   const worker = InProcessWorker.instances[0];
@@ -233,8 +229,7 @@ it.each(['hit', 'progress', 'stream-done'] as const)('rejects an unassigned %s r
 
 it('finishes every scoring before aligning in descending first-score order with stable ties', async () => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(5);
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   let result!: LocalSearchResult;
   await act(async () => {
     result = await h.result.current.run({ ...request, query: 'AAAA', strand: 'fwd', limit: 10,
@@ -250,8 +245,7 @@ it('finishes every scoring before aligning in descending first-score order with 
 
 it('supersedes scoring outcomes and skips a stream below the improved live bound', async () => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   let result!: LocalSearchResult;
   await act(async () => {
     result = await h.result.current.run({ ...request, strand: 'fwd', limit: 2,
@@ -266,8 +260,7 @@ it('supersedes scoring outcomes and skips a stream below the improved live bound
 
 it('exhausts every positive stream when fewer hits pass than the requested limit', async () => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   let result!: LocalSearchResult;
   await act(async () => { result = await h.result.current.run({ ...request, query: 'A', strand: 'fwd', limit: 5,
     records: [{ id: 'yes', sequence: 'A' }, { id: 'none', sequence: 'T' }] }, () => {}); });
@@ -280,8 +273,7 @@ it('exhausts every positive stream when fewer hits pass than the requested limit
 
 it('keeps a distinct lower-scoring hit without double counting the scoring pass', async () => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   let result!: LocalSearchResult;
   await act(async () => { result = await h.result.current.run({ ...request, strand: 'fwd', limit: 2,
     records: [{ id: 'two', sequence: 'AATTA' }, { id: 'none', sequence: 'TT' }] }, () => {}); });
@@ -292,8 +284,7 @@ it('keeps a distinct lower-scoring hit without double counting the scoring pass'
 
 it('stops old progress and preserves a replacement run when cancellation happens while skipping a stream', async () => {
   vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(2);
-  const h = renderHook(() => useLocalSearchPool(bytes));
-  await waitFor(() => expect(h.result.current.ready).toBe(true));
+  const h = await setup();
   const retired = InProcessWorker.instances[0];
   let switched = false;
   let oldDispatchesAtCancel = 0;
