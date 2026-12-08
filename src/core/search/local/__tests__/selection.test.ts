@@ -97,6 +97,17 @@ const inputFor = (query: string, sequence: string, limit: number, recordIndex = 
   recordIndex, strand, scoring, moleculeType: 'dna', limit, filters,
 });
 
+it('rejects a reverse protein stream during preparation', () => {
+  const proteinScoring = loadScoring('EBLOSUM62');
+  const input = { ...inputFor('A', 'A', 1, 0, -1), moleculeType: 'protein' as const,
+    scoring: proteinScoring, queryCodes: (encodeResidues('A', proteinScoring) as { codes: Uint8Array }).codes };
+  expect(() => scoreLocalStream(engine, input)).toThrow('Protein search has no reverse stream');
+});
+
+it.each([0, 1.5])('rejects a local stream limit of %s during preparation', limit => {
+  expect(() => scoreLocalStream(engine, inputFor('A', 'A', limit))).toThrow('Local result limit must be positive');
+});
+
 function observedEngine(alignments: LocalAlignment[], onNext?: (enumerated: number) => void) {
   let enumerated = 0;
   let closed = 0;
@@ -130,6 +141,14 @@ function consume(iterator: ReturnType<typeof iterateLocalStream>) {
   while (!next.done) { yielded.push(next.value); next = iterator.next(); }
   return { yielded, outcome: next.value };
 }
+
+it('rejects an empty enumeration after a positive scoring pass', () => {
+  const observed = observedEngine([]);
+  const input = inputFor('A', 'A', 1);
+  // A aligned to A scores +5 in EDNAFULL, or 10 in doubled units.
+  expect(() => iterateLocalStream(observed.engine, input, undefined, undefined, 10).next())
+    .toThrow('Local alignment first score differs from scoring pass');
+});
 
 it('checks the live bound after each next and keeps every equality at that bound', () => {
   const observed = observedEngine([alignment(0, 3), alignment(3, 2), alignment(5, 2), alignment(7, 1)]);
