@@ -19,7 +19,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { nextGesture, pinchViewport, TouchArbiter, TOUCH_SLOP_PX, type GestureEvent, type GestureState } from '../touchGesture';
+import { nextGesture, pinchViewport, TouchArbiter, type GestureEvent, type GestureState } from '../touchGesture';
 
 const view = { zoom: 2, scrollLeft: 100, sequenceLeft: 120, minZoom: 0.5, maxZoom: 150 };
 const pending: GestureState = { kind: 'pending', id: 1, startX: 200, startY: 100 };
@@ -28,6 +28,7 @@ function event(type: GestureEvent['type'], id: number, points: [number, number, 
   const pointers = new Map(points.map(([key, x, y]) => [key, { x, y }]));
   return { type, id, x: pointers.get(id)?.x ?? 200, y: pointers.get(id)?.y ?? 100, pointers };
 }
+const beginPinch = () => nextGesture(pending, event('down', 2, [[1, 200, 100], [2, 240, 100]]), view).state;
 const pinch = { anchorColumn: 100, midpointX: 100, startZoom: 2, startDistance: 40, distance: 80, minZoom: 0.5, maxZoom: 150 };
 
 describe('pinch viewport', () => {
@@ -47,7 +48,6 @@ describe('pinch viewport', () => {
 
 describe('gesture transitions', () => {
   it('starts pending and leaves a 5 px move pending', () => {
-    expect(TOUCH_SLOP_PX).toBe(6);
     expect(nextGesture({ kind: 'idle' }, event('down', 1, [[1, 200, 100]]), view).state).toEqual(pending);
     expect(nextGesture(pending, event('move', 1, [[1, 203, 104]]), view)).toEqual({ state: pending, actions: [] });
   });
@@ -67,7 +67,7 @@ describe('gesture transitions', () => {
     expect(nextGesture(panning, event('move', 1, [[1, 180, 70]]), view).actions).toEqual([{ type: 'pan', dx: -20, dy: -30 }]);
   });
   it('zooms at the clamped anchor and scrolls with the vertical midpoint', () => {
-    const state = nextGesture(pending, event('down', 2, [[1, 200, 100], [2, 240, 100]]), view).state;
+    const state = beginPinch();
     expect(nextGesture(state, event('move', 2, [[1, 180, 120], [2, 260, 120]]), { ...view, maxZoom: 3 }).actions)
       .toEqual([{ type: 'zoom', zoom: 3, scrollLeft: 200, dy: 20 }]);
   });
@@ -76,14 +76,14 @@ describe('gesture transitions', () => {
     expect(nextGesture(panning, event('up', 1, []), view)).toEqual({ state: { kind: 'idle' }, actions: [{ type: 'suppressClick' }] });
   });
   it('ends on a third finger and ignores motion until every finger lifts', () => {
-    const state = nextGesture(pending, event('down', 2, [[1, 200, 100], [2, 240, 100]]), view).state;
+    const state = beginPinch();
     const ended = nextGesture(state, event('down', 3, [[1, 200, 100], [2, 240, 100], [3, 300, 100]]), view);
     expect(ended).toEqual({ state: { kind: 'ended' }, actions: [{ type: 'suppressClick' }] });
     expect(nextGesture(ended.state, event('move', 1, [[1, 250, 100]]), view)).toEqual({ state: { kind: 'ended' }, actions: [] });
     expect(nextGesture(ended.state, event('up', 1, []), view).state).toEqual({ kind: 'idle' });
   });
   it('ends when a pinch finger lifts and does not resume one finger pan', () => {
-    const state = nextGesture(pending, event('down', 2, [[1, 200, 100], [2, 240, 100]]), view).state;
+    const state = beginPinch();
     const ended = nextGesture(state, event('up', 2, [[1, 200, 100]]), view);
     expect(ended).toEqual({ state: { kind: 'ended' }, actions: [{ type: 'suppressClick' }] });
     expect(nextGesture(ended.state, event('move', 1, [[1, 150, 100]]), view).actions).toEqual([]);

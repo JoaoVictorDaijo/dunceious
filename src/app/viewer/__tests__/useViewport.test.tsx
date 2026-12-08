@@ -148,6 +148,12 @@ describe('focus flight', () => {
   const reducedMotion = (matches: boolean) =>
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches && query.includes('reduce'), media: query }));
 
+  function expectFramed(h: ReturnType<typeof setup>) {
+    expect(h.view.zoomLevel).toBeCloseTo(framedZoom);
+    expect(h.scroll.scrollLeft).toBeCloseTo(framedLeft);
+    expect(h.onFocusComplete).toHaveBeenCalledTimes(1);
+  }
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
     reducedMotion(false);
@@ -160,9 +166,7 @@ describe('focus flight', () => {
     expect(h.view.zoomLevel).toBeLessThan(0.2);
     expect(h.onFocusComplete).not.toHaveBeenCalled();
     h.advance(3000);
-    expect(h.view.zoomLevel).toBeCloseTo(framedZoom);
-    expect(h.scroll.scrollLeft).toBeCloseTo(framedLeft);
-    expect(h.onFocusComplete).toHaveBeenCalledTimes(1);
+    expectFramed(h);
   });
 
   it('flies from the current view when a focus arrives in an open viewer, without jumping first', () => {
@@ -170,18 +174,14 @@ describe('focus flight', () => {
     h.focus(target);
     expect(h.scroll.scrollLeft).toBe(0);
     h.advance(3000);
-    expect(h.view.zoomLevel).toBeCloseTo(framedZoom);
-    expect(h.scroll.scrollLeft).toBeCloseTo(framedLeft);
-    expect(h.onFocusComplete).toHaveBeenCalledTimes(1);
+    expectFramed(h);
   });
 
   it('jumps straight to the frame when reduced motion is requested', () => {
     reducedMotion(true);
     const h = setup();
     h.focus(target);
-    expect(h.view.zoomLevel).toBeCloseTo(framedZoom);
-    expect(h.scroll.scrollLeft).toBeCloseTo(framedLeft);
-    expect(h.onFocusComplete).toHaveBeenCalledTimes(1);
+    expectFramed(h);
   });
 
   it('hands the view back as soon as the user zooms mid-flight', () => {

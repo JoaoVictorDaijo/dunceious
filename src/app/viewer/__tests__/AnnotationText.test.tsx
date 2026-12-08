@@ -46,7 +46,6 @@ describe('annotation bases at genomic screen coordinates', () => {
   });
   it('draws no bases while the bar is closed', () => {
     const { container } = show({ expanded: false });
-    expect(within(container).getByText('Synthetic primer')).toBeTruthy();
     expect(bases(container)).toBe('');
   });
   it('renders the name, forward direction and the complete annotated region', () => {

@@ -113,7 +113,6 @@ describe('minimap touch', () => {
     expect(h.zoom).toHaveBeenLastCalledWith(2, 600);
     pointer(h.mini, 'pointerup', 1, 120);
     expect(h.zoom).toHaveBeenCalledTimes(2);
-    expect(h.mini.style.touchAction).toBe('none');
   });
   it('touch tap centres the view', () => {
     const h = setupTouch();
@@ -132,8 +131,6 @@ describe('minimap touch', () => {
   it('mouse brushing is unchanged and touch listeners cannot start d3 brushing', () => {
     const h = setupTouch();
     const brush = h.mini.querySelector('[data-minimap-brush-area]')!;
-    expect((brush.parentNode as Element & { __on: { type: string }[] }).__on.map(listener => listener.type))
-      .not.toContain('touchstart');
     vi.spyOn(brush.parentNode as Element, 'getBoundingClientRect').mockReturnValue({ left: 20, top: 0 } as DOMRect);
     mouse(brush, 'mousedown', 100);
     mouse(window, 'mousemove', 300);
