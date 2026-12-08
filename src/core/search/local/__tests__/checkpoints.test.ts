@@ -56,14 +56,19 @@ async function enumerate(query: string, record: string, checkpoints: boolean, k 
   expect(diagnostics).toBeDefined();
   return { alignments, exhausted, diagnostics: diagnostics! };
 }
-it('resumes a SmallPass and preserves the same first 128 alignments', async () => {
-  const query = sequence(96, 17);
-  const background = sequence(1100, 73);
-  const record = background.slice(0, 512) + query + background.slice(512 + query.length);
+async function compareCheckpointModes(query: string, record: string) {
   const on = await enumerate(query, record, true);
   const off = await enumerate(query, record, false);
   expect(on.alignments).toEqual(off.alignments);
   expect(on.exhausted).toBe(off.exhausted);
+  return { on, off };
+}
+
+it('resumes a SmallPass and preserves the same first 128 alignments', async () => {
+  const query = sequence(96, 17);
+  const background = sequence(1100, 73);
+  const record = background.slice(0, 512) + query + background.slice(512 + query.length);
+  const { on, off } = await compareCheckpointModes(query, record);
   expect(on.diagnostics.resumes).toBeGreaterThan(0);
   expect(off.diagnostics.resumes).toBe(0);
 });
@@ -103,11 +108,8 @@ it.each([511, 512, 513, 514])('pins the first start at column %i around checkpoi
   const query = sequence(96, 17);
   const background = sequence(1100, 73);
   const record = background.slice(0, start - 1) + query + background.slice(start - 1 + query.length);
-  const on = await enumerate(query, record, true);
-  const off = await enumerate(query, record, false);
+  const { on } = await compareCheckpointModes(query, record);
   expect(on.alignments[0].recordStart).toBe(start - 1);
-  expect(on.alignments).toEqual(off.alignments);
-  expect(on.exhausted).toBe(off.exhausted);
   const firstResume = await enumerate(query, record, true, 2);
   expect(firstResume.diagnostics.resumes).toBe(1);
   expect(firstResume.diagnostics.lastColumn).toBe(Math.floor((start - 1) / 256) * 256);
@@ -145,21 +147,15 @@ it.each(['left', 'right'] as const)('preserves a second alignment to the %s of t
   let record = sequence(1100, 73);
   record = record.slice(0, first) + query + record.slice(first + query.length);
   record = record.slice(0, second) + mutated + record.slice(second + mutated.length);
-  const on = await enumerate(query, record, true);
-  const off = await enumerate(query, record, false);
-  expect(on.alignments).toEqual(off.alignments);
+  const { on } = await compareCheckpointModes(query, record);
   expect(on.alignments[0].recordStart).toBe(first);
   expect(on.alignments[1].recordStart).toBe(second);
-  expect(on.exhausted).toBe(off.exhausted);
 });
 
 it('preserves a long deletion crossing checkpoint 512 (first 128)', async () => {
   const query = 'ACGT'.repeat(20);
   const record = sequence(456, 73) + query.slice(0, 40) + 'N'.repeat(60) + query.slice(40) + sequence(200, 87);
-  const on = await enumerate(query, record, true);
-  const off = await enumerate(query, record, false);
-  expect(on.alignments).toEqual(off.alignments);
-  expect(on.exhausted).toBe(off.exhausted);
+  const { on } = await compareCheckpointModes(query, record);
   let column = on.alignments[0].recordStart + 1;
   let crosses = false;
   for (const match of on.alignments[0].cigar.matchAll(/(\d+)([=XIDS])/g)) {
@@ -176,10 +172,7 @@ it.each([1, -1] as const)('compares tandem, inverted and gapped copies on strand
   const near = query.slice(0, 24) + 'GG' + query.slice(24);
   const raw = sequence(300, 51) + query + near + reverseComplement(query) + sequence(256, 113);
   const record = strand === 1 ? raw : reverseComplement(raw);
-  const on = await enumerate(query, record, true);
-  const off = await enumerate(query, record, false);
-  expect(on.alignments).toEqual(off.alignments);
-  expect(on.exhausted).toBe(off.exhausted);
+  const { on } = await compareCheckpointModes(query, record);
   expect(on.alignments.some(a => /[ID]/.test(a.cigar))).toBe(true);
   expect(on.diagnostics.resumes).toBeGreaterThan(0);
 });
@@ -187,10 +180,7 @@ it.each([1, -1] as const)('compares tandem, inverted and gapped copies on strand
 it('preserves IUPAC codes, N runs and RNA U (first 128)', async () => {
   const query = 'ACGU'.repeat(6) + 'RYSWKMBDHVN';
   const record = sequence(520, 9, 'ACGU') + query + 'N'.repeat(80) + sequence(400, 19, 'ACGURYSWKMBDHVN');
-  const on = await enumerate(query, record, true);
-  const off = await enumerate(query, record, false);
-  expect(on.alignments).toEqual(off.alignments);
-  expect(on.exhausted).toBe(off.exhausted);
+  const { on } = await compareCheckpointModes(query, record);
   expect(on.diagnostics.resumes).toBeGreaterThan(0);
 });
 
