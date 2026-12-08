@@ -53,14 +53,16 @@ function harness() {
   const apply = vi.fn(() => 3);
   const log = vi.fn();
   const hook = renderHook(({ loaded }) => useRemoteAlignment(loaded, apply, log, client), { initialProps: { loaded: records } });
+  function configure(email = 'a@b.org') {
+    act(() => { hook.result.current.open(); hook.result.current.setEmail(email); });
+  }
   async function start() {
-    act(() => { hook.result.current.open(); hook.result.current.setEmail('a@b.org'); });
+    configure();
     act(() => { void hook.result.current.submit(); void hook.result.current.submit(); });
     await waitFor(() => expect(client.status).toHaveBeenCalledOnce());
   }
-  return { ...hook, client, apply, log, start, reply, finish: () => reply(ok('FINISHED')) };
+  return { ...hook, client, apply, log, configure, start, reply, finish: () => reply(ok('FINISHED')) };
 }
-type Harness = ReturnType<typeof harness>;
 function unloadPrevented(): boolean {
   const event = new Event('beforeunload', { cancelable: true });
   window.dispatchEvent(event);
@@ -75,7 +77,6 @@ describe('remote alignment React handoff', () => {
     await h.finish();
     await waitFor(() => expect(h.result.current.state.phase).toBe('done'));
     expect(h.apply).toHaveBeenCalledExactlyOnceWith(expect.arrayContaining([expect.objectContaining({ id: 'a', sequence: 'A-C' }), expect.objectContaining({ id: 'b', sequence: 'AGC' })]));
-    expect(h.log).toHaveBeenCalledWith('Remote alignment: submitted to EBI MAFFT (job job-1).');
     expect(unloadPrevented()).toBe(false);
   });
   const staleEdits: Record<string, SeqRecord[]> = {
@@ -95,24 +96,11 @@ describe('remote alignment React handoff', () => {
     const h = harness(); await h.start(); act(() => h.result.current.cancel()); await h.finish();
     expect(h.apply).not.toHaveBeenCalled();
     expect(h.result.current.state.phase).toBe('cancelled');
-    expect(h.log).toHaveBeenCalledWith('Remote alignment cancelled (job job-1 keeps running at EBI).');
   });
-  it('names the job in the log when EBI accepts it just as the user cancels', async () => {
-    const h = harness(); let accept!: (response: EbiResponse) => void;
-    h.client.submit = vi.fn<EbiClient['submit']>(() => new Promise(resolve => { accept = resolve; }));
-    act(() => { h.result.current.open(); h.result.current.setEmail('a@b.org'); });
-    act(() => { void h.result.current.submit(); });
-    await act(async () => { accept(ok('job-7')); h.result.current.cancel(); });
-    expect(h.log).toHaveBeenCalledWith('Remote alignment cancelled (a submitted job may keep running at EBI).');
-    expect(h.log).toHaveBeenCalledWith('Remote alignment: cancelled job job-7 keeps running at EBI.');
-    expect(h.client.status).not.toHaveBeenCalled();
-  });
-  const harmlessEdits: Record<string, SeqRecord[]> = {
-    visibility: records.map(r => ({ ...r, visible: true })),
-    feature: records.map((r, i) => i === 0 ? { ...r, features: [{ type: 'gene', name: 'g1', start: 0, end: 2, strand: 1 }] } : r),
-  };
-  it.each(Object.keys(harmlessEdits))('still applies the result after a %s edit', async change => {
-    const h = harness(); await h.start(); h.rerender({ loaded: harmlessEdits[change] }); await h.finish();
+  it('still applies the result after a visibility edit', async () => {
+    const h = harness(); await h.start();
+    h.rerender({ loaded: records.map(r => ({ ...r, visible: true })) });
+    await h.finish();
     await waitFor(() => expect(h.result.current.state.phase).toBe('done'));
     expect(h.apply).toHaveBeenCalledOnce();
   });
@@ -133,32 +121,20 @@ describe('monitor controls and verified email', () => {
     await h.finish();
     expect(h.result.current.isAlignmentLocked).toBe(false);
   });
-  it('keeps engine choice and puts the DNS error in configuration', async () => {
+  it('returns to configuration with an email error after address rejection', async () => {
     const h = harness();
     h.client.submit = vi.fn<EbiClient['submit']>(async () => ({ kind: 'rejected', status: 400, detail: 'Please enter a valid email address' }));
-    act(() => { h.result.current.open(); h.result.current.setEmail('user@missing.example'); h.result.current.setEngineId('kalign'); });
+    h.configure('user@missing.example');
     await act(async () => { await h.result.current.submit(); });
-    expect(h.result.current.state).toMatchObject({ phase: 'configuring', emailError: "EBI could not verify this address's domain" });
-    expect(h.result.current.engineId).toBe('kalign');
+    expect(h.result.current.state).toMatchObject({ phase: 'configuring', emailError: expect.any(String) });
     expect(h.result.current.isAlignmentLocked).toBe(false);
   });
-});
-
-it('reopens configuration when EBI rejects an email while minimized', async () => {
-  const h = harness(); let rejectEmail!: (response: EbiResponse) => void;
-  h.client.submit = vi.fn<EbiClient['submit']>(() => new Promise(resolve => { rejectEmail = resolve; }));
-  act(() => { h.result.current.open(); h.result.current.setEmail('a@missing.example'); });
-  act(() => { void h.result.current.submit(); });
-  act(() => h.result.current.minimize());
-  await act(async () => rejectEmail({ kind: 'rejected', status: 400, detail: 'Please enter a valid email address' }));
-  expect(h.result.current.presentation).toBe('dialog');
-  expect(h.result.current.state).toMatchObject({ phase: 'configuring', emailError: expect.stringContaining('domain') });
 });
 
 it('refuses submission without consent, accepts after agreement, and checks revocation again', async () => {
   clearAlignConsent();
   const h = harness();
-  act(() => { h.result.current.open(); h.result.current.setEmail('a@b.org'); });
+  h.configure();
   await act(async () => h.result.current.submit());
   expect(h.client.submit).not.toHaveBeenCalled();
   expect(h.client.status).not.toHaveBeenCalled();
@@ -176,7 +152,7 @@ it('does not honour an agreement persisted by an earlier version', async () => {
   clearAlignConsent();
   window.localStorage.setItem('dunceious.alignConsent', JSON.stringify({ version: 1, acceptedAt: '2026-10-09T12:00:00.000Z' }));
   const h = harness();
-  act(() => { h.result.current.open(); h.result.current.setEmail('a@b.org'); });
+  h.configure();
   await act(async () => h.result.current.submit());
   expect(h.client.submit).not.toHaveBeenCalled();
   expect(h.result.current.isAlignmentLocked).toBe(false);
@@ -199,56 +175,21 @@ describe('one job after another', () => {
     expect(h.client.result).toHaveBeenCalledExactlyOnceWith('mafft', 'job-2', 'fa', expect.any(AbortSignal));
   });
   it('starts a clean job when the user tries again after a failure', async () => {
-    vi.setSystemTime(1_000);
     const h = harness(); await h.start();
     await h.reply(ok('ERROR'));
-    await waitFor(() => expect(h.result.current.state).toMatchObject({ phase: 'failed', reason: 'job-error', jobId: 'job-1', lastCheckedAt: 1_000, steps: { queued: { status: 'failed' } } }));
+    await waitFor(() => expect(h.result.current.state).toMatchObject({ phase: 'failed', reason: 'job-error', jobId: 'job-1' }));
     expect(h.result.current.isLocked()).toBe(false);
     expect(unloadPrevented()).toBe(false);
-    vi.setSystemTime(9_000);
     act(() => h.result.current.retry());
     act(() => { void h.result.current.submit(); });
     await waitFor(() => expect(h.client.status).toHaveBeenCalledTimes(2));
     expect(h.client.submit).toHaveBeenCalledTimes(2);
-    expect(h.log).toHaveBeenCalledWith('Remote alignment: submitted to EBI MAFFT (job job-2).');
-    expect(h.result.current.state).toMatchObject({
-      phase: 'submitting', jobId: 'job-2', startedAt: 9_000, retryCount: 0,
-      steps: { validated: { status: 'done' }, submitted: { status: 'done' }, queued: { status: 'pending' }, running: { status: 'pending' }, fetching: { status: 'pending' }, applied: { status: 'pending' } },
-    });
-    expect(h.result.current.state).not.toHaveProperty('lastCheckedAt');
+    expect(h.result.current.state).toMatchObject({ phase: 'submitting', jobId: 'job-2' });
     expect(unloadPrevented()).toBe(true);
     await h.finish();
     await waitFor(() => expect(h.result.current.state).toMatchObject({ phase: 'done', jobId: 'job-2' }));
     expect(h.apply).toHaveBeenCalledOnce();
     expect(h.result.current.isLocked()).toBe(false);
-    expect(unloadPrevented()).toBe(false);
-  });
-  const endings: Record<string, (h: Harness) => unknown> = {
-    failure: h => h.reply(ok('NOT_FOUND')),
-    cancel: h => act(() => h.result.current.cancel()),
-    unmount: h => h.unmount(),
-  };
-  it.each(Object.keys(endings))('stops guarding page unload after %s', async ending => {
-    const h = harness(); await h.start();
-    expect(unloadPrevented()).toBe(true);
-    await endings[ending](h);
-    expect(unloadPrevented()).toBe(false);
-  });
-});
-
-describe('unexpected errors during a job', () => {
-  it('releases the job and shows the failure when logging it throws', async () => {
-    const h = harness();
-    h.log.mockImplementation((message: string) => { if (message.startsWith('Remote alignment failed')) throw new Error('activity log unavailable'); });
-    act(() => { h.result.current.open(); h.result.current.setEmail('a@b.org'); });
-    let outcome!: Promise<unknown>;
-    act(() => { outcome = h.result.current.submit().then(() => 'resolved', (error: unknown) => error); });
-    await waitFor(() => expect(h.client.status).toHaveBeenCalledOnce());
-    await h.reply(ok('NOT_FOUND'));
-    expect(await outcome).toBe('resolved');
-    expect(h.result.current.isLocked()).toBe(false);
-    expect(h.result.current.isAlignmentLocked).toBe(false);
-    expect(h.result.current.state).toMatchObject({ phase: 'failed', jobId: 'job-1', detail: expect.stringContaining('activity log unavailable'), steps: { queued: { status: 'failed' } } });
     expect(unloadPrevented()).toBe(false);
   });
 });

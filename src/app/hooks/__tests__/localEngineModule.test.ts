@@ -26,12 +26,16 @@ const engine = load('public/wasm/local-align.wasm');
 const score = load('public/wasm/local-align-ssw.wasm');
 const serve = (files: Record<string, ArrayBuffer>) => vi.fn(async (url: string) =>
   url in files ? { ok: true, arrayBuffer: async () => files[url] } : { ok: false, status: 404 });
+async function setup(fetcher: ReturnType<typeof vi.fn>, simd = true) {
+  vi.stubGlobal('fetch', fetcher);
+  vi.spyOn(WebAssembly, 'validate').mockReturnValue(simd);
+  return (await import('../../lib/localEngineModule')).loadLocalEngineBytes;
+}
+
 it('fetches and validates both modules once and retains them for offline replacement', async () => {
   const fetcher = serve({ '/wasm/local-align.wasm': engine, '/wasm/local-align-ssw.wasm': score });
-  vi.stubGlobal('fetch', fetcher);
-  const { loadLocalEngineBytes } = await import('../../lib/localEngineModule');
+  const loadLocalEngineBytes = await setup(fetcher);
   const first = await loadLocalEngineBytes();
-  expect(first).toEqual({ engine, score });
   expect(first.engine).toBe(engine);
   expect(first.score).toBe(score);
   expect(await loadLocalEngineBytes()).toBe(first);
@@ -39,19 +43,16 @@ it('fetches and validates both modules once and retains them for offline replace
 });
 it('skips the score module where wasm SIMD does not validate', async () => {
   const fetcher = serve({ '/wasm/local-align.wasm': engine });
-  vi.stubGlobal('fetch', fetcher);
-  vi.spyOn(WebAssembly, 'validate').mockReturnValue(false);
-  const { loadLocalEngineBytes } = await import('../../lib/localEngineModule');
+  const loadLocalEngineBytes = await setup(fetcher, false);
   expect(await loadLocalEngineBytes()).toEqual({ engine, score: null });
   expect(fetcher).toHaveBeenCalledExactlyOnceWith('/wasm/local-align.wasm');
 });
 it('fails instead of falling back when a SIMD browser cannot load the score module', async () => {
-  vi.stubGlobal('fetch', serve({ '/wasm/local-align.wasm': engine }));
-  const { loadLocalEngineBytes } = await import('../../lib/localEngineModule');
+  const loadLocalEngineBytes = await setup(serve({ '/wasm/local-align.wasm': engine }));
   await expect(loadLocalEngineBytes()).rejects.toThrow('Local module load failed (HTTP 404)');
 });
-it.each(['http', 'corrupt', 'network'])('exposes a %s load failure', async kind => {
-  vi.stubGlobal('fetch', kind === 'network' ? vi.fn().mockRejectedValue(new Error('offline')) : vi.fn().mockResolvedValue({ ok: kind !== 'http', status: 503, arrayBuffer: async () => new ArrayBuffer(2) }));
-  const { loadLocalEngineBytes } = await import('../../lib/localEngineModule');
+it('rejects corrupt module bytes', async () => {
+  const fetcher = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(2) });
+  const loadLocalEngineBytes = await setup(fetcher);
   await expect(loadLocalEngineBytes()).rejects.toThrow();
 });

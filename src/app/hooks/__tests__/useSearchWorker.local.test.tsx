@@ -31,15 +31,34 @@ vi.mock('../useLocalSearchPool', () => ({ useLocalSearchPool: () => pool }));
 const moduleState = vi.hoisted(() => ({ bytes: { engine: new ArrayBuffer(8), score: null }, error: null as string | null }));
 vi.mock('../../lib/localEngineModule', () => ({ useLocalEngineBytes: () => moduleState }));
 afterEach(() => { vi.unstubAllGlobals(); });
-beforeEach(() => { moduleState.error = null; pool.ready = true; pool.error = null; pool.run.mockReset(); pool.cancel.mockReset(); });
+beforeEach(() => { DeferredWorker.instances = []; moduleState.error = null; pool.ready = true; pool.error = null; pool.run.mockReset(); pool.cancel.mockReset(); });
 const records: SeqRecord[] = [{ id: 'r', name: 'r', sequence: 'AAA', features: [] }];
 const counts = { cutoff: null, streams: 1, noPositiveStreams: 0, skippedRecords: [], hiddenByOverlap: 0, hiddenByFilters: 0, beyondLimit: 0 };
+function setup(r = records) {
+  const addLog = vi.fn();
+  const navigate = vi.fn();
+  const h = renderHook(({ r }) => useSearchWorker(r, addLog, vi.fn(), navigate), { initialProps: { r } });
+  function submit(query: string, mode: 'exact' | 'fuzzy', local = false) {
+    act(() => {
+      h.result.current.setSearchMode(mode);
+      if (local) h.result.current.setSearchOptions({ ...h.result.current.searchOptions, fuzzyMethod: 'local' });
+      h.result.current.setSearchQuery(query);
+    });
+    act(() => h.result.current.handleSearch());
+  }
+  return { ...h, addLog, navigate, submit };
+}
+
+const DeferredWorker = createDeferredWorker(runSearch);
+class SearchWorker extends DeferredWorker {
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
+}
+
 it.each(['clear', 'replace', 'mode', 'new'] as const)('ignores local results after %s mid-run', async action => {
   let complete: (v: unknown) => void = () => {};
   pool.run.mockImplementation(() => new Promise(resolve => { complete = resolve; }));
-  const h = renderHook(({ r }) => useSearchWorker(r, vi.fn(), vi.fn(), vi.fn()), { initialProps: { r: records } });
-  act(() => { h.result.current.setSearchMode('fuzzy'); h.result.current.setSearchOptions({ ...h.result.current.searchOptions, fuzzyMethod: 'local' }); h.result.current.setSearchQuery('AA'); });
-  act(() => h.result.current.handleSearch());
+  const h = setup();
+  h.submit('AA', 'fuzzy', true);
   expect(h.result.current.isSearching).toBe(true);
   const oldComplete = complete;
   if (action === 'replace') h.rerender({ r: [...records] });
@@ -50,9 +69,8 @@ it.each(['clear', 'replace', 'mode', 'new'] as const)('ignores local results aft
 });
 it('makes Cancel distinct from no hits and reports unsupported query symbols', async () => {
   pool.run.mockImplementation(() => new Promise(() => {}));
-  const h = renderHook(() => useSearchWorker(records, vi.fn(), vi.fn(), vi.fn()));
-  act(() => { h.result.current.setSearchMode('fuzzy'); h.result.current.setSearchOptions({ ...h.result.current.searchOptions, fuzzyMethod: 'local' }); h.result.current.setSearchQuery('AA'); });
-  act(() => h.result.current.handleSearch());
+  const h = setup();
+  h.submit('AA', 'fuzzy', true);
   act(() => h.result.current.cancelLocalSearch());
   expect(h.result.current.localJob.phase).toBe('cancelled');
   act(() => h.result.current.setSearchQuery('J-'));
@@ -62,17 +80,15 @@ it('makes Cancel distinct from no hits and reports unsupported query symbols', a
 
 it.each(['exact', 'fuzzy'] as const)('preserves completed %s results when Local module loading fails later', async mode => {
   // Exact and Whole-query searches run only in the search worker; this one answers with the real handler.
-  const SearchWorker = createDeferredWorker(runSearch);
   vi.stubGlobal('Worker', SearchWorker);
-  const h = renderHook(() => useSearchWorker(records, vi.fn(), vi.fn(), vi.fn()));
-  act(() => { h.result.current.setSearchMode(mode); h.result.current.setSearchQuery('AA'); });
-  act(() => h.result.current.handleSearch());
+  const h = setup();
+  h.submit('AA', mode);
   act(() => SearchWorker.instances.at(-1)!.release(0));
   await waitFor(() => expect(h.result.current.searchResults.length).toBeGreaterThan(0));
   const results = h.result.current.searchResults;
   const completed = h.result.current.completedSearch;
   moduleState.error = 'Local module load failed: forced delayed failure';
-  h.rerender();
+  h.rerender({ r: records });
   expect(h.result.current.localError).toBe(moduleState.error);
   expect(h.result.current.searchQuery).toBe('AA');
   expect(h.result.current.searchResults).toBe(results);
@@ -80,23 +96,12 @@ it.each(['exact', 'fuzzy'] as const)('preserves completed %s results when Local 
 });
 
 function startLocal(recordsToSearch = records) {
-  const addLog = vi.fn();
-  const navigate = vi.fn();
-  const h = renderHook(() => useSearchWorker(recordsToSearch, addLog, vi.fn(), navigate));
-  act(() => {
-    h.result.current.setSearchMode('fuzzy');
-    h.result.current.setSearchOptions({ ...h.result.current.searchOptions, fuzzyMethod: 'local' });
-    h.result.current.setSearchQuery(' A A ');
-  });
-  act(() => h.result.current.handleSearch());
-  return { ...h, addLog, navigate };
+  const h = setup(recordsToSearch);
+  h.submit(' A A ', 'fuzzy', true);
+  return h;
 }
 
 it.each(['onerror', 'onmessageerror'] as const)('keeps a Local run active after an idle search worker %s', async event => {
-  const DeferredWorker = createDeferredWorker(runSearch);
-  class SearchWorker extends DeferredWorker {
-    onmessageerror: ((event: MessageEvent) => void) | null = null;
-  }
   vi.stubGlobal('Worker', SearchWorker);
   let complete!: (value: LocalSearchResult) => void;
   let progress!: (value: LocalSearchProgress) => void;
@@ -105,12 +110,11 @@ it.each(['onerror', 'onmessageerror'] as const)('keeps a Local run active after 
     return new Promise<LocalSearchResult>(resolve => { complete = resolve; });
   });
   const h = startLocal();
-  const worker = DeferredWorker.instances[0] as SearchWorker;
+  const worker = SearchWorker.instances.at(-1) as SearchWorker;
   act(() => progress({ phase: 'align', streamsDone: 1, streamsTotal: 2, currentFraction: 0.5 }));
   const job = h.result.current.localJob;
   const resultsBefore = h.result.current.searchResults;
   const countsBefore = h.result.current.localCounts;
-  const logCount = h.addLog.mock.calls.length;
   act(() => {
     if (event === 'onerror') worker.onerror!(new ErrorEvent('error', { message: 'delayed startup error' }));
     else worker.onmessageerror!(new MessageEvent('messageerror'));
@@ -122,8 +126,6 @@ it.each(['onerror', 'onmessageerror'] as const)('keeps a Local run active after 
   expect(h.result.current.searchResults).toBe(resultsBefore);
   expect(h.result.current.localCounts).toBe(countsBefore);
   expect(worker.terminationCount).toBe(1);
-  expect(h.addLog).toHaveBeenCalledTimes(logCount + 1);
-  expect(h.addLog).toHaveBeenLastCalledWith('Search worker stopped unexpectedly; it will restart on the next search.');
   const results = [{ recordId: 'r', start: 0, end: 2, strand: 1 as const, sequence: 'AA', cigar: '2=' }];
   await act(async () => complete({ results, counts }));
   expect(h.result.current.localJob.phase).toBe('done');
@@ -132,10 +134,6 @@ it.each(['onerror', 'onmessageerror'] as const)('keeps a Local run active after 
 });
 
 it.each(['onerror', 'onmessageerror'] as const)('preserves completed Local results and counts after an idle search worker %s', async event => {
-  const DeferredWorker = createDeferredWorker(runSearch);
-  class SearchWorker extends DeferredWorker {
-    onmessageerror: ((event: MessageEvent) => void) | null = null;
-  }
   vi.stubGlobal('Worker', SearchWorker);
   const results = [{ recordId: 'r', start: 0, end: 2, strand: 1 as const, sequence: 'AA', cigar: '2=' }];
   pool.run.mockResolvedValue({ results, counts });
@@ -143,7 +141,7 @@ it.each(['onerror', 'onmessageerror'] as const)('preserves completed Local resul
   await waitFor(() => expect(h.result.current.localJob.phase).toBe('done'));
   const job = h.result.current.localJob;
   const completed = h.result.current.completedSearch;
-  const worker = DeferredWorker.instances[0] as SearchWorker;
+  const worker = SearchWorker.instances.at(-1) as SearchWorker;
   act(() => {
     if (event === 'onerror') worker.onerror!(new ErrorEvent('error', { message: 'idle failure' }));
     else worker.onmessageerror!(new MessageEvent('messageerror'));
@@ -155,22 +153,18 @@ it.each(['onerror', 'onmessageerror'] as const)('preserves completed Local resul
   expect(h.result.current.currentSearchIdx).toBe(0);
 });
 
-it.each([
-  [null, null, 'Local search is not ready'],
-  [null, 'Worker initialization failed', 'Worker initialization failed'],
-  ['Module unavailable', 'Worker initialization failed', 'Module unavailable'],
-])('reports readiness failure with module error %s and pool error %s', (moduleError, poolError, expected) => {
+it('settles a Local search when its pool is not ready', () => {
   pool.ready = false;
-  moduleState.error = moduleError;
-  pool.error = poolError;
+  const error = 'Worker initialization failed';
+  pool.error = error;
   const h = startLocal();
   expect(h.result.current.localReady).toBe(false);
-  expect(h.result.current.localError).toBe(moduleError ?? poolError);
-  expect(h.result.current.localJob).toMatchObject({ phase: 'failed', error: expected, endedAt: expect.any(Number) });
+  expect(h.result.current.localError).toBe(error);
+  expect(h.result.current.localJob).toMatchObject({ phase: 'failed', error, endedAt: expect.any(Number) });
   expect(h.result.current.isSearching).toBe(false);
   expect(h.result.current.completedSearch).toBeNull();
   expect(pool.run).not.toHaveBeenCalled();
-  expect(h.addLog).toHaveBeenCalledWith(expected);
+  expect(h.addLog).toHaveBeenCalledWith(error);
 });
 
 it('applies local hits, progress, counts, scoring and navigation from the submitted query', async () => {

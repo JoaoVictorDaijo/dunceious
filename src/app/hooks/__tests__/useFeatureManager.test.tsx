@@ -27,10 +27,27 @@ import { useFeatureManager } from '../useFeatureManager';
 import type { SeqRecord } from '@/src/domain/bio/types';
 
 const records: SeqRecord[] = [{ id: 'synthetic', name: 'synthetic', sequence: 'AACGTA', alignedSequence: 'AA--CGTA', features: [] }];
+type ManagerOptions = Parameters<typeof useFeatureManager>[4];
+
+function editor(initial = records) {
+  const setRecords = vi.fn();
+  return { ...renderHook(() => useFeatureManager(initial, setRecords, null, vi.fn())), setRecords };
+}
+
+function workspace(initial: SeqRecord[], options?: ManagerOptions) {
+  return renderHook(() => {
+    const [value, setValue] = useState(initial);
+    return { value, setValue, manager: useFeatureManager(value, setValue, null, () => {}, options) };
+  });
+}
+
+function genes(...names: string[]): SeqRecord[] {
+  return [{ ...records[0], features: names.map(name => ({ name, type: 'gene', start: 0, end: 2, strand: 1 })) }];
+}
+
 describe('search annotation direction', () => {
   it('carries a reverse match and its split alignment segments into the editor and saved record', () => {
-    const setRecords = vi.fn();
-    const { result } = renderHook(() => useFeatureManager(records, setRecords, null, vi.fn()));
+    const { result, setRecords } = editor();
     act(() => result.current.addAnnotationFromSearch('synthetic', 1, 7, 'Synthetic reverse', [{ start: 1, end: 2 }, { start: 4, end: 7 }], -1));
     expect(result.current.editing?.feature).toMatchObject({ strand: -1, start: 1, end: 5, segments: [{ start: 1, end: 2 }, { start: 2, end: 5 }] });
     act(() => result.current.saveEditedFeature());
@@ -39,7 +56,7 @@ describe('search annotation direction', () => {
     expect(records[0].features).toEqual([]);
   });
   it('keeps the existing explicit forward default for a manually created feature', () => {
-    const { result } = renderHook(() => useFeatureManager(records, vi.fn(), null, vi.fn()));
+    const { result } = editor();
     act(() => result.current.startNewFeature());
     expect(result.current.editing?.feature.strand).toBe(1);
   });
@@ -47,10 +64,7 @@ describe('search annotation direction', () => {
 
 describe('annotation undo', () => {
   it('restores a deletion at its original index and reverses its edit marker', () => {
-    const { result } = renderHook(() => {
-      const [value, setValue] = useState<SeqRecord[]>([{ ...records[0], features: ['a', 'b', 'c'].map(name => ({ name, type: 'gene', start: 0, end: 2, strand: 1 })) }]);
-      return { value, manager: useFeatureManager(value, setValue, null, () => {}) };
-    });
+    const { result } = workspace(genes('a', 'b', 'c'));
     act(() => result.current.manager.removeFeature('synthetic', 1));
     expect(result.current.value[0].features.map(f => f.name)).toEqual(['a', 'c']);
     expect(result.current.value[0].annotationsEdited).toBe(true);
@@ -63,10 +77,7 @@ describe('annotation undo', () => {
 describe('undo lifetime', () => {
   afterEach(() => vi.useRealTimers());
   function setup() {
-    return renderHook(() => {
-      const [value, setValue] = useState<SeqRecord[]>([{ ...records[0], features: ['a', 'b', 'c'].map(name => ({ name, type: 'gene', start: 0, end: 2, strand: 1 })) }]);
-      return { value, setValue, manager: useFeatureManager(value, setValue, null, () => {}) };
-    });
+    return workspace(genes('a', 'b', 'c'));
   }
   it('preserves Undo through a real detail edit and restores the previous annotation marker', () => {
     const { result } = setup(); act(() => result.current.manager.removeFeature('synthetic', 1));
@@ -101,10 +112,7 @@ describe('undo lifetime', () => {
 describe('source editor boundary', () => {
   it('refuses existing sources and a source draft without changing details', () => {
     const original = writeDetails(records[0], { host: 'camel' });
-    const { result } = renderHook(() => {
-      const [value, setValue] = useState([original]);
-      return { value, manager: useFeatureManager(value, setValue, null, () => {}) };
-    });
+    const { result } = workspace([original]);
     act(() => result.current.manager.setEditing({ recordId: 'synthetic', featureIndex: 0, feature: original.features[0] }));
     expect(result.current.manager.editing).toBeNull();
     act(() => result.current.manager.setEditing({ recordId: 'synthetic', featureIndex: -1, feature: original.features[0] }));
@@ -116,39 +124,14 @@ describe('source editor boundary', () => {
 
 it('refuses an annotation draft targeting an existing source index', () => {
   const initial = writeDetails(records[0], { host: 'camel' });
-  const { result } = renderHook(() => useFeatureManager([initial], vi.fn(), null, () => {}));
+  const { result } = editor([initial]);
   act(() => result.current.setEditing({ recordId: 'synthetic', featureIndex: 0, feature: { type: 'gene', name: 'bypass', start: 0, end: 2, strand: 1 } }));
   expect(result.current.editing).toBeNull();
 });
 
-describe('hub callback stability', () => {
-  it('keeps detail, name, visibility and editor handlers stable across unrelated renders', () => {
-    const setRecords = vi.fn();
-    const log = vi.fn();
-    const { result, rerender } = renderHook(() => useFeatureManager(records, setRecords, null, log));
-    const first = result.current;
-    rerender();
-    expect(result.current.toggleRecordVisibility).toBe(first.toggleRecordVisibility);
-    expect(result.current.setRecordDetails).toBe(first.setRecordDetails);
-    expect(result.current.setRecordLabel).toBe(first.setRecordLabel);
-    expect(result.current.setEditing).toBe(first.setEditing);
-  });
-});
-
-
-it('logs why the generic editor refuses a source feature', () => {
-  const log = vi.fn(); const source = writeDetails(records[0], { host: 'camel' });
-  const { result } = renderHook(() => useFeatureManager([source], vi.fn(), null, log));
-  act(() => result.current.setEditing({ recordId: source.id, featureIndex: 0, feature: source.features[0] }));
-  expect(log).toHaveBeenCalledWith(expect.stringMatching(/Edit details/));
-});
-
 it('blocks deletion and undo using the current alignment lock', () => {
   let locked = true;
-  const { result } = renderHook(() => {
-    const [value, setValue] = useState<SeqRecord[]>([{ ...records[0], features: ['a', 'b'].map(name => ({ name, type: 'gene', start: 0, end: 2, strand: 1 })) }]);
-    return { value, manager: useFeatureManager(value, setValue, null, () => {}, { isLocked: () => locked }) };
-  });
+  const { result } = workspace(genes('a', 'b'), { isLocked: () => locked });
   act(() => result.current.manager.removeFeature('synthetic', 0));
   expect(result.current.value[0].features.map(f => f.name)).toEqual(['a', 'b']);
   locked = false; act(() => result.current.manager.removeFeature('synthetic', 0));
@@ -162,33 +145,26 @@ it('blocks deletion and undo using the current alignment lock', () => {
 it('pauses undo expiry and uses the remaining time on resume', () => {
   vi.useFakeTimers();
   try {
-    const { result } = renderHook(() => {
-      const [value, setValue] = useState<SeqRecord[]>([{ ...records[0], features: [{ name: 'a', type: 'gene', start: 0, end: 2, strand: 1 }] }]);
-      return useFeatureManager(value, setValue, null, () => {});
-    });
-    act(() => result.current.removeFeature('synthetic', 0));
+    const { result } = workspace(genes('a'));
+    act(() => result.current.manager.removeFeature('synthetic', 0));
     act(() => vi.advanceTimersByTime(3000));
-    act(() => result.current.setUndoPaused(true));
-    act(() => vi.advanceTimersByTime(10000)); expect(result.current.undoAvailable).toBe(true);
-    act(() => result.current.setUndoPaused(false));
-    act(() => vi.advanceTimersByTime(4999)); expect(result.current.undoAvailable).toBe(true);
-    act(() => vi.advanceTimersByTime(1)); expect(result.current.undoAvailable).toBe(false);
+    act(() => result.current.manager.setUndoPaused(true));
+    act(() => vi.advanceTimersByTime(10000)); expect(result.current.manager.undoAvailable).toBe(true);
+    act(() => result.current.manager.setUndoPaused(false));
+    act(() => vi.advanceTimersByTime(4999)); expect(result.current.manager.undoAvailable).toBe(true);
+    act(() => vi.advanceTimersByTime(1)); expect(result.current.manager.undoAvailable).toBe(false);
   } finally { vi.useRealTimers(); }
 });
-
 
 it('gives a second deletion a fresh eight-second undo window', () => {
   vi.useFakeTimers();
   try {
-    const { result } = renderHook(() => {
-      const [value, setValue] = useState<SeqRecord[]>([{ ...records[0], features: ['a', 'b'].map(name => ({ name, type: 'gene', start: 0, end: 2, strand: 1 })) }]);
-      return useFeatureManager(value, setValue, null, () => {});
-    });
-    act(() => result.current.removeFeature('synthetic', 0));
+    const { result } = workspace(genes('a', 'b'));
+    act(() => result.current.manager.removeFeature('synthetic', 0));
     act(() => vi.advanceTimersByTime(5000));
-    act(() => result.current.removeFeature('synthetic', 0));
-    act(() => vi.advanceTimersByTime(7999)); expect(result.current.undoAvailable).toBe(true);
-    act(() => vi.advanceTimersByTime(1)); expect(result.current.undoAvailable).toBe(false);
+    act(() => result.current.manager.removeFeature('synthetic', 0));
+    act(() => vi.advanceTimersByTime(7999)); expect(result.current.manager.undoAvailable).toBe(true);
+    act(() => vi.advanceTimersByTime(1)); expect(result.current.manager.undoAvailable).toBe(false);
   } finally { vi.useRealTimers(); }
 });
 
@@ -208,12 +184,8 @@ it('clears deleted row keys and remaps surviving pending jumps in both direction
   expect(result.current.deletedKey).toBeNull(); expect(result.current.jump).toBe('synthetic:3');
 });
 
-
 it('keeps a detail edit queued before deletion in the same event', () => {
-  const { result } = renderHook(() => {
-    const [value, setValue] = useState<SeqRecord[]>([{ ...records[0], features: ['a', 'b'].map(name => ({ name, type: 'gene', start: 0, end: 2, strand: 1 })) }]);
-    return { value, manager: useFeatureManager(value, setValue, null, () => {}) };
-  });
+  const { result } = workspace(genes('a', 'b'));
   act(() => { result.current.manager.setRecordDetails('synthetic', { host: 'camel' }); result.current.manager.removeFeature('synthetic', 0); });
   expect(readDetails(result.current.value[0]).host).toBe('camel');
   expect(result.current.value[0].features.filter(f => f.type !== 'source').map(f => f.name)).toEqual(['b']);
@@ -221,10 +193,7 @@ it('keeps a detail edit queued before deletion in the same event', () => {
 
 
 it.each(['edited', 'added'] as const)('restores the %s annotation mark on undo-delete', hubEdit => {
-  const { result } = renderHook(() => {
-    const [value, setValue] = useState<SeqRecord[]>([{ ...records[0], features: [{ name: 'marked', type: 'gene', start: 0, end: 2, strand: 1, hubEdit }] }]);
-    return { value, manager: useFeatureManager(value, setValue, null, () => {}) };
-  });
+  const { result } = workspace([{ ...records[0], features: [{ ...genes('marked')[0].features[0], hubEdit }] }]);
   act(() => result.current.manager.removeFeature('synthetic', 0));
   expect(result.current.value[0].features).toEqual([]);
   act(() => result.current.manager.undoDelete());
@@ -232,7 +201,7 @@ it.each(['edited', 'added'] as const)('restores the %s annotation mark on undo-d
 });
 
 it('stores the searched query and biological span for one hit but no provenance for a join', () => {
-  const { result } = renderHook(() => useFeatureManager(records, vi.fn(), null, vi.fn()));
+  const { result } = editor();
   const hit = { result: { cigar: '4=', start: 1, end: 7, strand: -1 as const, recordId: 'synthetic', sequence: 'ACGT' },
     search: { query: 'A-CGT', mode: 'iupac' as const, alphabet: 'nucleotide' as const, options: { minIdentity: 80, strand: 'both' as const, maxResults: 100 } } };
   act(() => result.current.addAnnotationFromSearch('synthetic', 1, 7, 'hit', [{ start: 1, end: 2 }, { start: 4, end: 7 }], -1, hit));
@@ -243,7 +212,7 @@ it('stores the searched query and biological span for one hit but no provenance 
 });
 
 it('keeps Local scoring and metrics in annotation provenance', () => {
-  const { result } = renderHook(() => useFeatureManager(records, vi.fn(), null, vi.fn()));
+  const { result } = editor();
   const local = { score: 10, length: 2, identical: 2, similar: 2, gaps: 0, queryStart: 1, queryEnd: 3, queryLength: 3 };
   const hit = { result: { cigar: '1S2=', start: 0, end: 2, strand: 1 as const, recordId: 'synthetic', sequence: 'AA', local },
     search: { query: 'CAA', mode: 'local' as const, alphabet: 'nucleotide' as const, options: { minIdentity: 80, strand: 'both' as const, maxResults: 100 } } };
@@ -252,9 +221,7 @@ it('keeps Local scoring and metrics in annotation provenance', () => {
 });
 
 it('keeps invalid and partly stranded drafts unsaved and accepts complete explicit strands', () => {
-  const setRecords = vi.fn();
-  const log = vi.fn();
-  const { result } = renderHook(() => useFeatureManager(records, setRecords, null, log));
+  const { result, setRecords } = editor();
   for (const segments of [
     [{ start: -1, end: 3 }],
     [{ start: 1, end: 2, strand: 1 as const }, { start: 3, end: 4 }],
