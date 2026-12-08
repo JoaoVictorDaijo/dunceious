@@ -104,7 +104,7 @@ describe('splitWrapAround', () => {
     // end=0 → only [8,10)
     ['omits the second segment when end is 0', 8, 0, 10, [{ start: 8, end: 10 }]],
     // start=0, end=0 on length 10 → start <= end, single segment [0,0)
-    ['handles a full-circle wrap-around', 0, 0, 10, [{ start: 0, end: 0 }]],
+    ['returns one empty interval for equal endpoints at the origin', 0, 0, 10, [{ start: 0, end: 0 }]],
   ] as const)('%s', (_label, start, end, seqLength, expected) => {
     expect(splitWrapAround(start, end, seqLength)).toEqual(expected);
   });
