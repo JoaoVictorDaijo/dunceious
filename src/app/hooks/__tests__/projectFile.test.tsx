@@ -72,6 +72,16 @@ it('saves format 2 and restores the same record fields and false toggles', async
   expect(restored.setters.setAlignmentComparison).toHaveBeenCalledWith(comparison);
 });
 
+it('suggests the restored project name on the next save', async () => {
+  const subject = setup(JSON.stringify({ ...project, name: 'Restored workspace' }));
+  const prompt = vi.spyOn(window, 'prompt').mockReturnValue(null);
+  await openProject(subject);
+
+  act(() => { subject.result.current.exportProjectJson(); });
+
+  expect(prompt).toHaveBeenCalledExactlyOnceWith('Project name (required):', 'Restored workspace');
+});
+
 it('opens a project saved before reference comparison with comparison off', async () => {
   const subject = setup(JSON.stringify(project));
   await openProject(subject);
