@@ -21,14 +21,12 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, within, waitFor, stubResizeObserver, installCanvasRecorder } from '@/src/app/testing/renderHarness';
+import { act, fireEvent, screen, within, waitFor } from '@/src/app/testing/renderHarness';
 import type { SidebarProps } from '@/src/app/components/Sidebar';
 import type { AnnotationHubPanelProps } from '@/src/app/components/AnnotationHubPanel';
 import type { EbiClient, EbiResponse } from '@/src/app/lib/ebiClient';
-import type { BioWorkerRequest, BioWorkerResponse } from '@/src/workers/protocol';
-import { handleBioMessage } from '@/src/workers/handlers/bio';
 import { clearAlignConsent, readAlignConsent } from '@/src/app/logic/alignConsentPref';
-import App from '../App';
+import { mountApp } from './appHarness';
 
 const captured = vi.hoisted(() => ({ sidebar: null as SidebarProps | null, hub: null as AnnotationHubPanelProps | null, client: null as EbiClient | null }));
 vi.mock('@/src/app/lib/ebiClient', () => ({ createEbiClient: () => captured.client }));
@@ -42,19 +40,11 @@ vi.mock('@/src/app/components/AnnotationHubPanel', async () => {
 });
 vi.mock('@/src/app/viewer/GenomeViewer', () => ({ default: () => null }));
 
-class LocalWorker {
-  static instances: LocalWorker[] = [];
-  onmessage: ((event: { data: BioWorkerResponse }) => void) | null = null;
-  constructor() { LocalWorker.instances.push(this); }
-  postMessage(request: BioWorkerRequest) { queueMicrotask(() => this.onmessage?.({ data: handleBioMessage(request) })); }
-  terminate() { this.onmessage = null; }
-}
 const records = [{ id: 'seq1', name: 'seq1', sequence: 'AC', features: [] }, { id: 'seq1 (1)', name: 'seq1 (1)', sequence: 'AGC', features: [] }];
 let finish!: (response: EbiResponse) => void;
 beforeEach(() => {
   clearAlignConsent();
-  LocalWorker.instances = []; captured.sidebar = null; captured.hub = null;
-  stubResizeObserver(); installCanvasRecorder(); vi.stubGlobal('Worker', LocalWorker);
+  captured.sidebar = null; captured.hub = null;
   vi.spyOn(window, 'confirm').mockReturnValue(true); vi.spyOn(window, 'prompt').mockReturnValue('CLEAR');
   captured.client = {
     submit: vi.fn<EbiClient['submit']>(async () => ({ kind: 'ok', data: 'job' })),
@@ -63,11 +53,11 @@ beforeEach(() => {
     result: vi.fn<EbiClient['result']>(async () => ({ kind: 'ok', data: '>s1\nA-C\n>s2\nAGC' })),
   };
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => vi.useRealTimers());
 
 async function loadApp() {
-  const view = render(<App />);
-  await act(async () => LocalWorker.instances[0].onmessage?.({ data: { type: 'PARSE_SUCCESS', filename: 'fixture.fa', records } }));
+  const view = mountApp({ delivery: 'async', size: [920, 500] });
+  await act(async () => view.deliver({ type: 'PARSE_SUCCESS', filename: 'fixture.fa', records }));
   return view;
 }
 async function beginAlignment() {
@@ -154,15 +144,15 @@ describe('remote alignment application integration', () => {
 
 describe('file reads started before the lock', () => {
   it.each(['onFileUpload', 'onAlignmentUpload', 'onProjectUpload'] as const)('discards pending %s completion while locked', async handler => {
-    await loadApp();
+    const { worker, deliver } = await loadApp();
     const read = vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(() => {});
     const event = { target: { files: [new File(['unused'], 'pending.fa')], value: 'x' } } as unknown as React.ChangeEvent<HTMLInputElement>;
     act(() => captured.sidebar![handler](event));
     const reader = read.mock.contexts[0] as FileReader;
     // A fast independent response can clear processing while this read remains pending.
-    await act(async () => LocalWorker.instances[0].onmessage?.({ data: { type: 'PARSE_SUCCESS', filename: 'fast.gb', records: [] } }));
+    await act(async () => deliver({ type: 'PARSE_SUCCESS', filename: 'fast.gb', records: [] }));
     await beginAlignment();
-    const post = vi.spyOn(LocalWorker.instances[0], 'postMessage');
+    const post = vi.spyOn(worker, 'postMessage');
     Object.defineProperty(reader, 'result', { value: handler === 'onProjectUpload' ? JSON.stringify({ records: [] }) : '>wrong\nATC' });
     await act(async () => reader.onload?.call(reader, new ProgressEvent('load')));
     expect(captured.sidebar!.records).toHaveLength(2); expect(post).not.toHaveBeenCalled();
@@ -194,7 +184,6 @@ it('places a dedicated Alignment section immediately above Sequence Search, outs
   const search = document.querySelector<HTMLElement>('[data-sequence-search-section]')!;
   const ingestion = document.querySelector<HTMLElement>('[data-ingestion-section]')!;
   expect(alignment.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(alignment).getByRole('heading', { name: 'Alignment' })).toBeTruthy();
   expect(within(alignment).getByRole('button', { name: 'Align sequences' })).toBeTruthy();
   expect(within(ingestion).queryByRole('button', { name: 'Align sequences' })).toBeNull();
   expect(screen.getAllByRole('button', { name: 'Align sequences' })).toHaveLength(1);

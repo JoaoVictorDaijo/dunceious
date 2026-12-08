@@ -19,43 +19,27 @@
  */
 
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest';
-import { act, render, screen, fireEvent, within, installCanvasRecorder, stubResizeObserver } from '@/src/app/testing/renderHarness';
-import { createDeferredWorker } from '@/src/app/testing/deferredWorker';
+import { expect, it } from 'vitest';
+import { act, screen, fireEvent, within } from '@/src/app/testing/renderHarness';
 import { handleBioMessage } from '@/src/workers/handlers/bio';
-import App from '@/src/app/App';
+import { mountApp } from './appHarness';
 
-const Worker = createDeferredWorker(handleBioMessage);
 const malformed = (id: string) => `LOCUS ${id} 4 bp DNA\nORIGIN\n 1 acg\n//\n`;
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-
-function setup() {
-  Worker.instances = [];
-  vi.stubGlobal('Worker', Worker);
-  installCanvasRecorder();
-  stubResizeObserver();
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(700);
-  const view = render(<App />);
-  const worker = Worker.instances[0];
-  const deliver = async (filename: string, content: string) => {
-    const type = filename.endsWith('.fa') ? 'PARSE_FASTA' : 'PARSE_GENBANK';
-    const data = handleBioMessage({ type, filename, content, workspaceRevision: 0 });
-    await act(async () => worker.onmessage?.(new MessageEvent('message', { data })));
-  };
-  return { ...view, worker, deliver };
-}
 
 it.each(['gap-first', 'refusal-first'])('keeps one focus owner and explicit FASTA consent: %s', async order => {
-  const h = setup();
+  const { container, worker, deliver: respond } = mountApp({ delivery: 'manual', size: [1200, 700] });
+  const deliver = (filename: string, content: string) => {
+    const type = filename.endsWith('.fa') ? 'PARSE_FASTA' : 'PARSE_GENBANK';
+    respond(handleBioMessage({ type, filename, content, workspaceRevision: 0 }));
+  };
   if (order === 'refusal-first') {
-    await h.deliver('bad.gb', malformed('bad'));
+    deliver('bad.gb', malformed('bad'));
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
   }
-  await h.deliver('first.fa', '>gapped1\nAC--GT');
-  await h.deliver('second.fa', '>gapped2\nAC--GT');
-  if (order === 'gap-first') await h.deliver('bad.gb', malformed('bad'));
-  await h.deliver('later.gb', malformed('later'));
+  deliver('first.fa', '>gapped1\nAC--GT');
+  deliver('second.fa', '>gapped2\nAC--GT');
+  if (order === 'gap-first') deliver('bad.gb', malformed('bad'));
+  deliver('later.gb', malformed('later'));
 
   const gap = screen.getByRole('alertdialog', { name: 'Remove alignment gaps?' });
   expect(screen.getAllByRole('alertdialog')).toEqual([gap]);
@@ -65,9 +49,9 @@ it.each(['gap-first', 'refusal-first'])('keeps one focus owner and explicit FAST
   expect(document.activeElement).toBe(within(gap).getByRole('link', { name: 'NCBI FASTA guidance' }));
   fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
   expect(document.activeElement).toBe(load);
-  expect(h.worker.requests.some(r => r.type === 'PROCESS_RECORDS')).toBe(false);
-  expect(h.container.querySelector('[data-navigator-record="gapped1"]')).toBeNull();
-  expect(h.container.querySelector('[data-navigator-record="gapped2"]')).toBeNull();
+  expect(worker.requests.some(r => 'type' in r && r.type === 'PROCESS_RECORDS')).toBe(false);
+  expect(container.querySelector('[data-navigator-record="gapped1"]')).toBeNull();
+  expect(container.querySelector('[data-navigator-record="gapped2"]')).toBeNull();
 
   fireEvent.keyDown(load, { key: 'Escape' });
   const nextGap = screen.getByRole('alertdialog', { name: 'Remove alignment gaps?' });
@@ -75,9 +59,9 @@ it.each(['gap-first', 'refusal-first'])('keeps one focus owner and explicit FAST
   expect(within(nextGap).getByText('second.fa')).toBeTruthy();
   const nextLoad = within(nextGap).getByRole('button', { name: 'Load without gaps' });
   expect(document.activeElement).toBe(nextLoad);
-  expect(h.worker.requests.some(r => r.type === 'PROCESS_RECORDS')).toBe(false);
+  expect(worker.requests.some(r => 'type' in r && r.type === 'PROCESS_RECORDS')).toBe(false);
   await act(async () => fireEvent.click(nextLoad));
-  act(() => h.worker.requests.forEach((r, i) => { if (r.type === 'PROCESS_RECORDS') h.worker.release(i); }));
+  act(() => worker.requests.forEach((r, i) => { if ('type' in r && r.type === 'PROCESS_RECORDS') worker.release(i); }));
 
   const refusal = screen.getByRole('alertdialog', { name: "Can't open this GenBank file" });
   expect(screen.getAllByRole('alertdialog')).toEqual([refusal]);
@@ -90,7 +74,7 @@ it.each(['gap-first', 'refusal-first'])('keeps one focus owner and explicit FAST
   expect(document.activeElement).toBe(close);
   fireEvent.keyDown(close, { key: 'Escape' });
   expect(screen.queryByRole('alertdialog')).toBeNull();
-  expect(h.container.querySelector('[data-navigator-record="gapped1"]')).toBeNull();
-  expect(h.container.querySelector('[data-navigator-record="gapped2"]')).not.toBeNull();
-  expect(h.container.textContent).toContain('gap removal declined');
+  expect(container.querySelector('[data-navigator-record="gapped1"]')).toBeNull();
+  expect(container.querySelector('[data-navigator-record="gapped2"]')).not.toBeNull();
+  expect(container.textContent).toContain('gap removal declined');
 });

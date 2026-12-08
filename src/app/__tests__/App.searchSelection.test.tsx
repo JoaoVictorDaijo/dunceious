@@ -20,39 +20,21 @@
 
 // @vitest-environment jsdom
 import type { ComponentProps } from 'react';
-import { within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@/src/app/testing/renderHarness';
-import { runSearch } from '@/src/workers/handlers/search';
-import { handleBioMessage } from '@/src/workers/handlers/bio';
-import type { BioWorkerRequest, BioWorkerResponse, SearchWorkerRequest, SearchWorkerResponse } from '@/src/workers/protocol';
+import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@/src/app/testing/renderHarness';
 import type GenomeViewer from '@/src/app/viewer/GenomeViewer';
-import App from '../App';
+import { mountApp } from './appHarness';
 
 vi.mock('@/src/app/viewer/GenomeViewer', () => ({ default: ({ activeSelection, onSelectionChange }: ComponentProps<typeof GenomeViewer>) => <>
   <output aria-label="Viewport selection">{JSON.stringify(activeSelection)}</output>
   <button onClick={() => onSelectionChange({ start: 2, end: 4, recordIds: ['r'] })}>Select manually</button>
   <button onClick={() => onSelectionChange({ start: 0, end: 2, recordIds: ['r'] })}>Select same range manually</button>
 </> }));
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function mountSearch() {
-  const workers: TestWorker[] = [];
-  const requests: SearchWorkerRequest[] = [];
-  class TestWorker {
-    onmessage: ((event: { data: BioWorkerResponse | SearchWorkerResponse }) => void) | null = null;
-    constructor() { workers.push(this); }
-    postMessage(request: BioWorkerRequest | SearchWorkerRequest) {
-      if ('mode' in request) requests.push(request);
-      const response = 'mode' in request ? runSearch(request) : handleBioMessage(request);
-      queueMicrotask(() => this.onmessage?.({ data: response }));
-    }
-    terminate() {}
-  }
-  vi.stubGlobal('Worker', TestWorker);
-  render(<App />);
-  act(() => workers[0].onmessage?.({ data: { type: 'PARSE_SUCCESS', filename: 'search.fa', records: [{ id: 'r', name: 'r', sequence: 'ACGT', features: [] }] } }));
-  return requests;
+  const { workers, deliver } = mountApp({ delivery: 'async' });
+  deliver({ type: 'PARSE_SUCCESS', filename: 'search.fa', records: [{ id: 'r', name: 'r', sequence: 'ACGT', features: [] }] });
+  return workers;
 }
 
 async function search() {
@@ -83,7 +65,7 @@ describe('search selection ownership', () => {
 
 describe('search result limit input', () => {
   it.each(['exact', 'fuzzy'] as const)('restores a cleared limit to the visible default before %s search', async mode => {
-    const requests = mountSearch();
+    const workers = mountSearch();
     if (mode === 'fuzzy') fireEvent.click(screen.getByRole('button', { name: 'Fuzzy' }));
     const limit = within(screen.getByText('Result limit').parentElement!).getByRole('spinbutton') as HTMLInputElement;
     fireEvent.change(limit, { target: { value: '' } });
@@ -91,6 +73,7 @@ describe('search result limit input', () => {
     fireEvent.change(screen.getByPlaceholderText(mode === 'exact' ? 'Enter IUPAC sequence...' : 'Enter query sequence...'), { target: { value: 'AC' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
 
+    const requests = workers.flatMap(worker => worker.requests).filter(request => 'mode' in request);
     expect(requests).toHaveLength(1);
     expect(requests[0].options.maxResults).toBe(100);
     expect(limit.value).toBe('100');
