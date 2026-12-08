@@ -25,15 +25,26 @@ import { fireEvent, render, screen } from '@/src/app/testing/renderHarness';
 import { useFeatureManager } from '@/src/app/hooks/useFeatureManager';
 import { parseProject, serializeProject } from '@/src/app/logic/projectFile';
 import { exportToGenBank, parseGenBank } from '@/src/core/genbank';
-import FeatureEditorModal, { type EditingFeatureState } from '../FeatureEditorModal';
+import FeatureEditorModal, { type EditingFeatureState, type FeatureEditorModalProps } from '../FeatureEditorModal';
 
 const editing: EditingFeatureState = { recordId: 'synthetic', featureIndex: -1,
   feature: { type: 'misc_feature', name: 'Synthetic element', start: 1, end: 8, strand: 1 } };
+const records = [{ id: 'synthetic', name: 'synthetic', sequence: 'AACGTACGTA', features: [] }];
+const noop = () => {};
+
+function Editor(props: Pick<FeatureEditorModalProps, 'editing' | 'onChange'> & Partial<FeatureEditorModalProps>) {
+  return <FeatureEditorModal records={records} featureColors={{}} onSave={noop} onDiscard={noop} {...props} />;
+}
+
 function show(state = editing) {
   const onChange = vi.fn();
-  render(<FeatureEditorModal editing={state} records={[{ id: 'synthetic', name: 'synthetic', sequence: 'AACGTACGTA', features: [] }]}
-    featureColors={{}} onChange={onChange} onSave={vi.fn()} onDiscard={vi.fn()} />);
+  render(<Editor editing={state} onChange={onChange} />);
   return onChange;
+}
+
+function ControlledEditor({ initial, sequence = records[0].sequence }: { initial: EditingFeatureState; sequence?: string }) {
+  const [state, setState] = useState(initial);
+  return <Editor editing={state} onChange={setState} records={[{ ...records[0], sequence }]} />;
 }
 
 describe('annotation editor direction and name', () => {
@@ -98,7 +109,7 @@ ORIGIN
     const [records, setRecords] = useState(imported.records);
     const manager = useFeatureManager(records, setRecords, null, log);
     return manager.editing
-      ? <FeatureEditorModal editing={manager.editing} records={records} featureColors={{}}
+      ? <Editor editing={manager.editing} records={records}
           onChange={manager.setEditing} onSave={manager.saveEditedFeature} onDiscard={() => manager.setEditing(null)} />
       : <>
           <button onClick={() => manager.setEditing({ recordId: record.id, featureIndex: 0, feature: records[0].features[0] })}>Edit bond</button>
@@ -157,11 +168,8 @@ it('shows a strand choice on every piece when any piece has a strand', () => {
 });
 
 it('requires an explicit strand for a piece appended to a per-part feature', () => {
-  function Subject() {
-    const [state, setState] = useState<EditingFeatureState>({ ...editing, feature: { ...editing.feature, segments: [{ start: 1, end: 3, strand: -1 }, { start: 5, end: 8, strand: 1 }] } });
-    return <FeatureEditorModal editing={state} records={[{ id: 'synthetic', name: 'synthetic', sequence: 'A'.repeat(200), features: [] }]} featureColors={{}} onChange={setState} onSave={vi.fn()} onDiscard={vi.fn()} />;
-  }
-  render(<Subject />);
+  render(<ControlledEditor sequence={'A'.repeat(200)} initial={{ ...editing, feature: { ...editing.feature,
+    segments: [{ start: 1, end: 3, strand: -1 }, { start: 5, end: 8, strand: 1 }] } }} />);
   const save = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
   expect(save.disabled).toBe(false);
   fireEvent.click(screen.getByText('Add Segment'));
@@ -197,13 +205,8 @@ it('keeps ordered repeated code-break rows outside scalar metadata', () => {
 });
 
 it.each(['CDS', 'misc_feature'])('keeps the final segment of a %s and explains why removal is disabled', type => {
-  function Subject() {
-    const [state, setState] = useState<EditingFeatureState>({ ...editing, feature: { ...editing.feature, type,
-      segments: [{ start: 1, end: 3 }, { start: 5, end: 8 }] } });
-    return <FeatureEditorModal editing={state} records={[{ id: 'synthetic', name: 'synthetic', sequence: 'AACGTACGTA', features: [] }]}
-      featureColors={{}} onChange={setState} onSave={vi.fn()} onDiscard={vi.fn()} />;
-  }
-  render(<Subject />);
+  render(<ControlledEditor initial={{ ...editing, feature: { ...editing.feature, type,
+    segments: [{ start: 1, end: 3 }, { start: 5, end: 8 }] } }} />);
   const remove = screen.getByRole('button', { name: 'Remove segment 1' }) as HTMLButtonElement;
   expect(remove.disabled).toBe(false);
   fireEvent.click(remove);

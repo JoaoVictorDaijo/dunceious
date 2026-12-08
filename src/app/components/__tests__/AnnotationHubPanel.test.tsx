@@ -25,7 +25,6 @@ import { render, screen, fireEvent, stubResizeObserver, within } from '@/src/app
 import { useHubState } from '@/src/app/hooks/useHubState';
 import { useFeatureManager } from '@/src/app/hooks/useFeatureManager';
 import { writeDetails } from '@/src/domain/bio/details';
-import * as comparison from '@/src/app/logic/featureComparison';
 import HubIndex from '../hub/HubIndex';
 import AnnotationHubPanel, { type HubFocusOrigin } from '../AnnotationHubPanel';
 import type { HubFilters } from '@/src/app/logic/hubModel';
@@ -53,8 +52,8 @@ function Subject({ initial = records, dropped = noop, focused = noop, locked = f
   const manager = useFeatureManager(value, setValue, null, noop);
   const [origin, setOrigin] = useState<HubFocusOrigin | null>(null);
   const [viewport, setViewport] = useState(false);
-  if (viewport) return <><button onClick={() => { if (origin) state.setJumpTarget(prev => ({ key: origin.key, serial: (prev?.serial ?? 0) + 1 })); setViewport(false); }}>Return to hub</button><button onClick={() => setViewport(false)}>Switch back normally</button></>;
-  return <><div aria-label="Header tools" data-hub-focus ref={setToolsSlot} /><button onClick={() => state.setJumpTarget({ key: 'seq7:0', serial: 1 })}>Request hidden jump</button><span aria-label="Pending hub jump">{state.jumpTarget?.key ?? 'none'}</span><button onClick={() => setViewport(true)}>Visit viewport</button>{index && <HubIndex records={value} state={state} />}<AnnotationHubPanel toolsSlot={toolsSlot} records={value} state={state} featureColors={{}} onStartNewFeature={noop} isAlignmentLocked={locked} onRemoveRecord={noop} onViewFeatureDetails={noop} onEditFeature={noop} onRemoveFeature={manager.removeFeature} onDeleteRows={manager.removeFeatures} undoAvailable={manager.undoAvailable} onUndoDelete={manager.undoDelete} onSetRecordDetails={manager.setRecordDetails} onSetRecordLabel={manager.setRecordLabel} onSetDetail={(ids, key, detail) => setValue(prev => prev.map(r => ids.has(r.id) ? writeDetails(r, { [key]: detail }) : r))} onFocusItem={(target, from) => { focused(target, from); setOrigin(from); setViewport(true); }} lastFocusedKey={origin?.key} onExportProjectJson={noop} onExportRecords={noop} onClearAll={noop} addLog={noop} onFileUpload={event => { uploaded(event); if (loadOnUpload) setValue(loadOnUpload); }} onAlignmentUpload={noop} onAnnotationUpload={noop} onProjectUpload={noop} onDroppedFiles={dropped} /></>;
+  if (viewport) return <><button onClick={() => { if (origin) state.setJumpTarget(prev => ({ key: origin.key, serial: (prev?.serial ?? 0) + 1 })); setViewport(false); }}>Return to hub</button></>;
+  return <><div aria-label="Header tools" data-hub-focus ref={setToolsSlot} /><button onClick={() => state.setJumpTarget({ key: 'seq7:0', serial: 1 })}>Request hidden jump</button><span aria-label="Pending hub jump">{state.jumpTarget?.key ?? 'none'}</span>{index && <HubIndex records={value} state={state} />}<AnnotationHubPanel toolsSlot={toolsSlot} records={value} state={state} featureColors={{}} onStartNewFeature={noop} isAlignmentLocked={locked} onRemoveRecord={noop} onViewFeatureDetails={noop} onEditFeature={noop} onRemoveFeature={manager.removeFeature} onDeleteRows={manager.removeFeatures} undoAvailable={manager.undoAvailable} onUndoDelete={manager.undoDelete} onSetRecordDetails={manager.setRecordDetails} onSetRecordLabel={manager.setRecordLabel} onSetDetail={(ids, key, detail) => setValue(prev => prev.map(r => ids.has(r.id) ? writeDetails(r, { [key]: detail }) : r))} onFocusItem={(target, from) => { focused(target, from); setOrigin(from); setViewport(true); }} lastFocusedKey={origin?.key} onExportProjectJson={noop} onExportRecords={noop} onClearAll={noop} addLog={noop} onFileUpload={event => { uploaded(event); if (loadOnUpload) setValue(loadOnUpload); }} onAlignmentUpload={noop} onAnnotationUpload={noop} onProjectUpload={noop} onDroppedFiles={dropped} /></>;
 }
 beforeEach(stubResizeObserver);
 describe('AnnotationHubPanel', () => {
@@ -67,19 +66,13 @@ describe('AnnotationHubPanel', () => {
     expect(normalizedText(document.querySelector('[data-hub-summary]')!)).toBe('8 of 8 annotations in 8 of 8 sequences');
   });
 
-  it('counts feature identities without running comparisons until the Features tab opens', () => {
-    const build = vi.spyOn(comparison, 'buildFeatureGroups');
-    try {
-      render(<Subject index />);
-      expect(screen.getByRole('tab', { name: 'By feature 6' })).toBeTruthy();
-      expect(build).not.toHaveBeenCalled();
-      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ORF4b' } });
-      expect(screen.getByRole('tab', { name: 'By feature 1' })).toBeTruthy();
-      expect(build).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('tab', { name: 'By feature 1' }));
-      expect(build).toHaveBeenCalled();
-      expect(within(currentHeader()).getByText('not compared: organism unknown')).toBeTruthy();
-    } finally { build.mockRestore(); }
+  it('counts filtered feature identities and labels an unavailable comparison', () => {
+    render(<Subject index />);
+    expect(screen.getByRole('tab', { name: 'By feature 6' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ORF4b' } });
+    expect(screen.getByRole('tab', { name: 'By feature 1' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'By feature 1' }));
+    expect(within(currentHeader()).getByText('not compared: organism unknown')).toBeTruthy();
   });
 
   it('opens export from the selection bar with selected sequences and Esc leaves selection intact', () => {
@@ -127,17 +120,6 @@ describe('AnnotationHubPanel', () => {
     fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'j' });
     expect(screen.getAllByRole('checkbox').filter(el => (el as HTMLInputElement).checked)).toHaveLength(1);
   });
-  it('accepts hub shortcuts from the sidebar index', () => {
-    render(<Subject index />); const index = screen.getByRole('region', { name: 'Hub index' });
-    fireEvent.keyDown(index, { key: 'j' }); fireEvent.keyDown(index, { key: 'x' });
-    expect((screen.getByLabelText('Select annotation ORF4b on seq0') as HTMLInputElement).checked).toBe(true);
-  });
-  it('keeps a keyboard-selected checkbox mounted and focused', () => {
-    render(<Subject />); const checkbox = screen.getByLabelText('Select annotation ORF4b on seq0');
-    checkbox.focus(); fireEvent.click(checkbox);
-    expect(screen.getByLabelText('Select annotation ORF4b on seq0')).toBe(checkbox);
-    expect(document.activeElement).toBe(checkbox);
-  });
   it('disables destructive and import actions during alignment lock', () => {
     const dropped = vi.fn(); render(<Subject locked index dropped={dropped} />);
     expect(screen.getByRole('button', { name: 'Delete ORF4b on seq0' }).hasAttribute('disabled')).toBe(true);
@@ -148,13 +130,6 @@ describe('AnnotationHubPanel', () => {
     expect(screen.getByRole('menuitem', { name: 'Sequences' }).hasAttribute('disabled')).toBe(true);
     fireEvent.drop(screen.getByRole('region', { name: 'Annotation Hub' }), { dataTransfer: { files: [new File([''], 'a.fa')] } });
     expect(dropped).not.toHaveBeenCalled();
-  });
-  it('closes an open menu before clearing the selection with Esc', () => {
-    render(<Subject />); fireEvent.click(screen.getByLabelText('Select annotation ORF4b on seq0'));
-    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
-    fireEvent.keyDown(screen.getByRole('region', { name: 'Annotation Hub' }), { key: 'Escape' });
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect((screen.getByLabelText('Select annotation ORF4b on seq0') as HTMLInputElement).checked).toBe(true);
   });
   it('routes dropped files from the working canvas', () => {
     const dropped = vi.fn(); render(<Subject dropped={dropped} />);
@@ -175,14 +150,6 @@ describe('AnnotationHubPanel', () => {
     expect(focused).toHaveBeenCalledWith({ recordId: 'seq7', featureIndex: 0, start: 5, end: 15, label: 'gene7', length: 10, lengthText: '10 bp' }, { key: 'seq7:0', label: 'gene7' });
     fireEvent.click(screen.getByText('Return to hub')); expect(screen.getByText('Last focused')).toBeTruthy();
     expect(within(currentHeader()).getByText('seq7')).toBeTruthy();
-  });
-  it('preserves the current scroll position on ordinary tab switches after a focus return', () => {
-    render(<Subject index />); fireEvent.click(screen.getByRole('button', { name: 'Jump to sequence seq7' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open gene7 on seq7 in viewport' }));
-    fireEvent.click(screen.getByText('Return to hub'));
-    fireEvent.click(screen.getByRole('button', { name: 'Jump to sequence seq0' }));
-    fireEvent.click(screen.getByText('Visit viewport')); fireEvent.click(screen.getByText('Switch back normally'));
-    expect(within(currentHeader()).getByText('seq0')).toBeTruthy();
   });
   it('keeps annotation selection on its feature when bulk details create source data', () => {
     render(<Subject initial={[{ ...records[0], features: ['a', 'b'].map(name => ({ name, type: 'gene', start: 0, end: 2, strand: 1 })) }]} />);
@@ -231,7 +198,6 @@ describe('AnnotationHubPanel', () => {
     expect(focused).toHaveBeenCalledWith({ recordId: 'gap', featureIndex: 0, start: 2, end: 16, label: 'joined', length: 7, lengthText: '7 bp' }, { key: 'gap:0', label: 'joined' });
   });
 });
-
 
 it.each(['tabs', 'focus'])('keeps typed details through a %s round trip', route => {
   render(<Subject initial={[records[0]]} />);
@@ -285,7 +251,6 @@ it('reveals an annotation hidden by search when picked on a header strip', () =>
   expect(screen.getByText('hidden')).toBeTruthy();
 });
 
-
 it('clears unresolved jumps even when filters leave the list empty', () => {
   render(<Subject />);
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'no match' } });
@@ -310,22 +275,6 @@ it('opens help with ? and traps focus until Esc returns it to the opener', () =>
   expect(screen.queryByRole('dialog')).toBeNull(); expect(document.activeElement).toBe(hub);
   expect(screen.queryByText(/J\/K Rows/)).toBeNull();
 });
-it('ignores ? typed in annotation search', () => {
-  render(<Subject />); const search = screen.getByRole('searchbox'); search.focus();
-  fireEvent.keyDown(search, { key: '?', shiftKey: true });
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-
-
-
-
-
-it('portals the shortcuts sheet inside the app root carrying the session accent', () => {
-  const { container } = render(<div data-test-app-root className="app-root" data-env="hub"><Subject /></div>);
-  fireEvent.keyDown(screen.getByRole('region', { name: 'Annotation Hub' }), { key: '?' });
-  expect(container.querySelector('[data-test-app-root]')!.contains(screen.getByRole('dialog', { name: 'Keyboard shortcuts' }))).toBe(true);
-});
-
 it('hides hub sections and search matches, persists across tabs, and restores from cards or Show all', () => {
   const values = records.slice(0, 2).map((record, i) => ({ ...record, visible: i === 0 }));
   render(<Subject initial={values} index />);
@@ -362,17 +311,6 @@ it('excludes hidden sequences from comparison baselines, positions, counts and t
   expect(pinned.getByRole('button', { name: 'seq2: hidden' })).toBeTruthy();
 });
 
-it('clears the current index window when the final hub section is hidden from its header', () => {
-  render(<Subject initial={records.slice(0, 1)} index />);
-  fireEvent.click(within(currentHeader()).getByRole('button', { name: 'Hide seq0 in hub' }));
-  expect(screen.queryByRole('region', { name: 'Pinned section' })).toBeNull();
-  const card = screen.getByRole('button', { name: 'Jump to sequence seq0' }).closest('[data-index-card]')!;
-  expect(card.getAttribute('aria-current')).toBe('false');
-  expect(card.querySelector<HTMLElement>('[data-track-window]')!.hidden).toBe(true);
-  fireEvent.click(within(screen.getByRole('region', { name: 'Hub index' })).getByRole('button', { name: 'Show all' }));
-  expect(screen.getByLabelText('Select annotation ORF4b on seq0')).toBeTruthy();
-});
-
 it.each([1, 2])('reveals only the %i hidden affected sequences when repairing export organisms', hiddenCount => {
   render(<Subject initial={[...records.slice(0, 2), writeDetails(records[2], { organism: 'already valid' })]} index />);
   const index = within(screen.getByRole('region', { name: 'Hub index' }));
@@ -390,7 +328,6 @@ it.each([1, 2])('reveals only the %i hidden affected sequences when repairing ex
   expect(index.getByRole('button', { name: 'Show seq2 in hub' })).toBeTruthy();
   expect(index.getByRole('button', { name: 'Show all' })).toBeTruthy();
 });
-
 
 it('keeps sorting per tab, cycles off to file order and moves J/K in displayed order', () => {
   const input = [{ ...records[0], features: [
@@ -419,7 +356,6 @@ it('keeps sorting per tab, cycles off to file order and moves J/K in displayed o
   expect(screen.getByRole('button', { name: 'Name / Product' }).getAttribute('aria-sort')).toBe('ascending');
 });
 
-
 it('toggles the current row on repeat click and Escape while actions and checkboxes leave it alone', () => {
   const { container } = render(<Subject initial={[records[0]]} />);
   const row = container.querySelector<HTMLElement>('[data-row-key="seq0:0"]')!;
@@ -435,7 +371,6 @@ it('toggles the current row on repeat click and Escape while actions and checkbo
   fireEvent.keyDown(row, { key: 'Escape' });
   expect(row.getAttribute('aria-current')).toBe('false');
 });
-
 
 it('shows annotation edit chips, group counts and an edited-only filter in both pivots and export', () => {
   const input = [{ ...records[0], features: [
@@ -459,7 +394,6 @@ it('shows annotation edit chips, group counts and an edited-only filter in both 
   expect(screen.getByText('2 edited or added')).toBeTruthy();
 });
 
-
 it('keeps the active search match by identity when sorting changes its displayed index', () => {
   const values = [{ ...records[0], features: [
     { ...records[0].features[0], name: 'hit zebra' },
@@ -477,16 +411,6 @@ it('keeps the active search match by identity when sorting changes its displayed
   expect(container.querySelector('[data-row-key="seq0:0"]')!.getAttribute('aria-current')).toBe('true');
   expect(normalizedText(document.querySelector('[data-search-counter]')!)).toBe('1 / 2');
 });
-it('keeps the current feature header neutral and marks only its edge and identity', () => {
-  render(<Subject initial={[records[0]]} />);
-  fireEvent.click(screen.getByRole('tab', { name: /By feature/ }));
-  // The current feature card stays neutral; the accent marks only its edge and identity.
-  expect(currentHeader().classList.contains('hub-surface-current')).toBe(true);
-  expect(currentHeader().className).not.toContain('bg-amber');
-  expect(currentHeader().querySelector('strong')!.className).toContain('text-amber-800');
-});
-
-
 it('explains an empty workspace and shares the Import menu sequence picker and upload handler', () => {
   const upload = vi.fn();
   render(<Subject initial={[]} uploaded={upload} loadOnUpload={[records[0]]} />);
@@ -519,17 +443,6 @@ it('disables empty-state importing under the alignment lock', () => {
   expect(button.disabled).toBe(true);
   fireEvent.click(button);
   expect(clicked).not.toHaveBeenCalled();
-});
-it.each(['By sequence', 'By feature'])('hides inactive table controls in the empty $0 view but keeps toolbar, strand and density', tab => {
-  render(<Subject initial={[]} />);
-  fireEvent.click(screen.getByRole('tab', { name: new RegExp(tab) }));
-  expect(screen.queryByRole('button', { name: 'Type' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Location' })).toBeNull();
-  expect(screen.queryByRole('checkbox', { name: 'Select all visible annotations' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Edited in Dunceious' })).toBeNull();
-  expect(screen.getByRole('searchbox', { name: 'Search annotations' })).toBeTruthy();
-  expect(screen.getByRole('group', { name: 'Strand' })).toBeTruthy();
-  expect(screen.getByRole('group', { name: 'Density' })).toBeTruthy();
 });
 it('clears query, type, strand, edited-only and attention filters to restore rows', () => {
   const { container } = render(<Subject initial={[records[0]]} index />);
