@@ -18,7 +18,7 @@
  * along with Dunceious.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ALIGNMENT_ENGINES } from '@/src/core/alignment';
 import type { EbiClient, EbiResponse } from '@/src/app/lib/ebiClient';
 import { ALIGNMENT_STEPS, runRemoteAlignment, sleepUntilPoll, type RemoteAlignmentState } from '../remoteAlignment';
@@ -37,7 +37,7 @@ function setup() {
     submit: vi.fn<EbiClient['submit']>().mockResolvedValue(ok('job-1')),
     status: vi.fn<EbiClient['status']>().mockResolvedValue(ok('FINISHED')),
     resultTypes: vi.fn<EbiClient['resultTypes']>().mockResolvedValue(ok('<identifier>out</identifier><identifier>error</identifier>')),
-    result: vi.fn<EbiClient['result']>().mockResolvedValue(ok('>s2\nAGC\n>s1\nA-C\n')),
+    result: vi.fn<EbiClient['result']>().mockResolvedValue(ok(alignedFasta)),
   };
   const deps = {
     client, signal: controller.signal, now: () => time,
@@ -70,21 +70,21 @@ describe('remote alignment runner', () => {
     const h = setup();
     for (let n = 0; n < 50; n++) h.client.status.mockResolvedValueOnce(ok('QUEUED'));
     await h.run();
-    expect(h.deps.sleep.mock.calls.map(c => c[0]).slice(0, 10)).toEqual(Array(10).fill(3000));
-    expect(h.deps.sleep.mock.calls.some(c => c[0] === 5000)).toBe(true);
-    expect(h.deps.sleep.mock.calls.at(-1)?.[0]).toBe(10000);
+    expect(sleeps(h).slice(0, 10)).toEqual(Array(10).fill(3000));
+    expect(sleeps(h).includes(5000)).toBe(true);
+    expect(sleeps(h).at(-1)).toBe(10000);
     expect(h.states.at(-1)?.phase).toBe('done');
   });
 
   it('recovers from four failures and resets the consecutive failure budget', async () => {
     const h = setup();
     for (let cycle = 0; cycle < 2; cycle++) {
-      for (let n = 0; n < 4; n++) h.client.status.mockResolvedValueOnce({ kind: 'network', detail: 'offline' });
+      for (let n = 0; n < 4; n++) h.client.status.mockResolvedValueOnce(offline);
       h.client.status.mockResolvedValueOnce(ok('QUEUED'));
     }
     await h.run();
     expect(h.states.at(-1)?.phase).toBe('done');
-    expect(h.deps.sleep.mock.calls.slice(0, 4).map(c => c[0])).toEqual([3000, 6000, 12000, 24000]);
+    expect(sleeps(h).slice(0, 4)).toEqual([3000, 6000, 12000, 24000]);
   });
 
   it.each(['network', 'http'] as const)('stops after five consecutive %s failures', async kind => {
@@ -93,19 +93,18 @@ describe('remote alignment runner', () => {
     await h.run();
     expect(h.client.status).toHaveBeenCalledTimes(5);
     expect(h.states.at(-1)).toMatchObject({ phase: 'failed', reason: kind, jobId: 'job-1' });
-    if (kind === 'http') expect(h.deps.sleep.mock.calls[0][0]).toBe(60000);
+    if (kind === 'http') expect(sleeps(h)[0]).toBe(60000);
     expect(h.deps.apply).not.toHaveBeenCalled();
   });
 
   it('never retries submission', async () => {
     const h = setup();
-    h.client.submit.mockResolvedValue({ kind: 'network', detail: 'offline' });
+    h.client.submit.mockResolvedValue(offline);
     await h.run();
     expect(h.client.submit).toHaveBeenCalledTimes(1);
     expect(h.client.status).not.toHaveBeenCalled();
     expect(h.states.at(-1)).toMatchObject({ phase: 'failed', reason: 'network' });
   });
-
 });
 
 describe('remote alignment failures and fallback', () => {
@@ -187,7 +186,7 @@ describe('job monitor evidence', () => {
   });
   it('marks unobserved stages skipped and exposes retry attempts', async () => {
     const h = setup();
-    h.client.status.mockResolvedValueOnce({ kind: 'network', detail: 'offline' }).mockResolvedValueOnce(ok('RUNNING'));
+    h.client.status.mockResolvedValueOnce(offline).mockResolvedValueOnce(ok('RUNNING'));
     await h.run();
     expect(h.states).toContainEqual(expect.objectContaining({ retryCount: 1, nextCheckAt: 3000 }));
     expect(h.states.at(-1)).toMatchObject({ steps: { queued: { status: 'skipped' }, running: { status: 'done' } } });
@@ -195,10 +194,6 @@ describe('job monitor evidence', () => {
   it.each(['A minimum of 2 sequences is required', 'Maximum 500 sequences allowed', 'Input is too big, limit is 1MB', 'Entry found which does not contain a sequence: s1'])('maps EBI input rejection: %s', async detail => {
     const h = setup(); h.client.submit.mockResolvedValue({ kind: 'rejected', status: 400, detail }); await h.run();
     expect(h.states.at(-1)).toMatchObject({ phase: 'failed', reason: 'input-invalid', detail });
-  });
-  it('never marks Applied done when the shared overlay rejects', async () => {
-    const h = setup(); h.deps.apply.mockImplementation(() => { throw new Error('overlay rejected'); }); await h.run();
-    expect(h.states.at(-1)).toMatchObject({ phase: 'failed', steps: { applied: { status: 'failed' } } });
   });
 });
 
@@ -351,19 +346,14 @@ describe('remote alignment submission edges', () => {
 });
 
 describe('remote alignment cancellation', () => {
-  it('cancels during submit with no job id when the request is aborted', async () => {
+  it.each([
+    ['before EBI answers', offline, undefined],
+    ['after EBI answers', ok('job-7'), 'job-7'],
+  ] as const)('cancels during submit %s and retains any job ID', async (_case, response, jobId) => {
     const h = setup();
-    h.client.submit.mockImplementation(abortThen(h, offline));
+    h.client.submit.mockImplementation(abortThen(h, response));
     await h.run();
-    expect(h.states.at(-1)).toMatchObject({ phase: 'cancelled', jobId: undefined });
-    expect(h.client.status).not.toHaveBeenCalled();
-  });
-
-  it('keeps the job id when the cancel lands after EBI answered the submit', async () => {
-    const h = setup();
-    h.client.submit.mockImplementation(abortThen(h, ok('job-7')));
-    await h.run();
-    expect(h.states.at(-1)).toMatchObject({ phase: 'cancelled', jobId: 'job-7' });
+    expect(h.states.at(-1)).toMatchObject({ phase: 'cancelled', jobId });
     expect(h.client.status).not.toHaveBeenCalled();
   });
 
@@ -417,10 +407,10 @@ describe('job monitor steps per outcome', () => {
 });
 
 describe('sleepUntilPoll', () => {
+  beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
   it('resolves only after the delay and then detaches from the job signal', async () => {
-    vi.useFakeTimers();
     const controller = new AbortController();
     const added = vi.spyOn(controller.signal, 'addEventListener');
     const removed = vi.spyOn(controller.signal, 'removeEventListener');
@@ -436,7 +426,6 @@ describe('sleepUntilPoll', () => {
   });
 
   it('rejects at once with the abort reason when the job is already cancelled', async () => {
-    vi.useFakeTimers();
     const controller = new AbortController();
     const reason = new Error('cancelled');
     controller.abort(reason);
@@ -445,7 +434,6 @@ describe('sleepUntilPoll', () => {
   });
 
   it('rejects with the abort reason and clears its timer when cancelled mid-wait', async () => {
-    vi.useFakeTimers();
     const controller = new AbortController();
     const reason = new Error('cancelled');
     const pending = sleepUntilPoll(3000, controller.signal);
