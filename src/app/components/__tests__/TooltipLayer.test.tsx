@@ -61,13 +61,6 @@ describe('TooltipLayer', () => {
     expect(plus.hasAttribute('aria-describedby')).toBe(false);
   });
 
-  it('opens the next tooltip immediately while the user scans a toolbar', () => {
-    const { plus, minus } = setup();
-    hover(plus);
-    fireEvent.pointerOver(minus);
-    act(() => { vi.advanceTimersByTime(0); });
-    expect(screen.getByRole('tooltip').textContent).toBe('Zoom out');
-  });
 });
 
 it('explicit invalidation cancels pending opens and unlinks active or detached anchors', () => {

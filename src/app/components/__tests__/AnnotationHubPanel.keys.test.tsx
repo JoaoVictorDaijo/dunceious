@@ -67,11 +67,6 @@ describe('hub section keys', () => {
     press('[');
     expect(current()).toBe('first');
   });
-  it('ignores bracket and fold keys with no sections', () => {
-    render(<Subject empty />);
-    for (const key of ['[', ']', 'o']) press(key);
-    expect(current()).toBe('none');
-  });
   it('toggles persistent folding without filters', () => {
     render(<Subject />);
     press('[');

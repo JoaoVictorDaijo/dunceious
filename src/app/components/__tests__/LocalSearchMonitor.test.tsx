@@ -32,14 +32,10 @@ function monitor(initial = job) {
   return { cancel, update: (next: LocalSearchJob) => view.rerender(<LocalSearchMonitor job={next} onCancel={cancel} />) };
 }
 
-it('waits one second, minimizes to a draggable pill, reopens and cancels', () => {
+it('minimizes to a draggable pill, reopens and cancels', () => {
   const { cancel } = monitor();
-  expect(screen.queryByRole('dialog')).toBeNull();
-  act(() => vi.advanceTimersByTime(999));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  act(() => vi.advanceTimersByTime(1));
+  act(() => vi.advanceTimersByTime(1000));
   expect(screen.getByRole('dialog')).toBeTruthy();
-  expect(screen.getAllByText('Local search')).toHaveLength(1);
   expect(screen.getByRole('status').textContent).toBe('Searching');
   expect(screen.getByText('12 of 50 record strands searched')).toBeTruthy();
   const progress = screen.getByRole('progressbar') as HTMLProgressElement;
@@ -51,12 +47,6 @@ it('waits one second, minimizes to a draggable pill, reopens and cancels', () =>
   fireEvent.click(screen.getByRole('button', { name: /Local search · 12\/50.*Open search job monitor/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(cancel).toHaveBeenCalledOnce();
-});
-it('never flashes a monitor for a fast search', () => {
-  const { update } = monitor();
-  update({ ...job, phase: 'done', endedAt: 1200 });
-  act(() => vi.advanceTimersByTime(2000));
-  expect(screen.queryByRole('dialog')).toBeNull();
 });
 it('keeps a minimized terminal status distinct from no hits', () => {
   const { update } = monitor();

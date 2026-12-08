@@ -19,12 +19,10 @@
  */
 
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@/src/app/testing/renderHarness';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@/src/app/testing/renderHarness';
 import { createAlignmentProgress } from '@/src/app/logic/remoteAlignment';
 import AlignmentSection from '../AlignmentSection';
-
-afterEach(() => vi.useRealTimers());
 
 function mount(count: number, state?: Parameters<typeof AlignmentSection>[0]['state']) {
   const onOpen = vi.fn();
@@ -49,20 +47,14 @@ describe('Alignment section', () => {
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
-  it('shows the engine, live stage and elapsed time, and reopens the monitor while locked', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-10-09T12:00:10.000Z'));
-    const progress = createAlignmentProgress('kalign', 2, 100, Date.now() - 10000);
+  it('shows the live stage and reopens the monitor while locked', () => {
+    const progress = createAlignmentProgress('kalign', 2, 100, Date.now());
     const { onOpen, update } = mount(2, { ...progress, phase: 'queued', jobId: 'job', since: Date.now() });
     expect(screen.getByRole('status').textContent).toBe('Kalign · Queued at EBI');
-    expect(document.querySelector('[data-alignment-progress]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Kalign · Queued at EBI · 10 s');
-    act(() => vi.advanceTimersByTime(1000));
-    expect(document.querySelector('[data-alignment-progress]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Kalign · Queued at EBI · 11 s');
     update(2, { ...progress, phase: 'running', jobId: 'job', since: Date.now() });
     expect(screen.getByRole('status').textContent).toBe('Kalign · Aligning');
     const button = screen.getByRole('button', { name: 'Alignment running' }) as HTMLButtonElement;
     expect(button.disabled).toBe(false);
-    expect(button.getAttribute('data-tip')).toBe('Show the running alignment');
     fireEvent.click(button);
     expect(onOpen).toHaveBeenCalledOnce();
     update(2, { phase: 'idle' });

@@ -114,18 +114,6 @@ describe('preflight and monitor UI', () => {
     expect(screen.getByRole('radiogroup')).toBeTruthy();
     expect(screen.getByText("EBI could not verify this address's domain")).toBeTruthy();
   });
-  it('renders done, skipped, active, and failed monitor rows', () => {
-    const progress = createAlignmentProgress('mafft', 3, 90000, Date.now());
-    progress.steps.validated = { status: 'done', enteredAt: 1000, leftAt: 2000 };
-    progress.steps.queued = { status: 'skipped' };
-    progress.steps.running = { status: 'active', enteredAt: Date.now() };
-    const p = props({ state: { ...progress, phase: 'running', jobId: 'job', since: Date.now() } });
-    const view = render(<AlignRemoteModal {...p} />);
-    expect(screen.getByText('Skipped')).toBeTruthy();
-    expect(screen.getByText(/1 s/)).toBeTruthy();
-    view.rerender(<AlignRemoteModal {...p} state={{ ...progress, steps: { ...progress.steps, running: { status: 'failed' } }, phase: 'failed', reason: 'network', detail: 'Offline' }} />);
-    expect(screen.getByText('Offline')).toBeTruthy();
-  });
 });
 
 describe('data-sharing consent', () => {

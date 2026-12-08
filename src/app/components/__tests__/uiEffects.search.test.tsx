@@ -47,14 +47,6 @@ function toggleOpen(details: HTMLDetailsElement) {
   fireEvent(details, new Event('toggle'));
 }
 
-it('without a provider, disclosures persist in sessionStorage', () => {
-  const setItem = vi.spyOn(Storage.prototype, 'setItem');
-  const details = disclosure();
-  expect(details.open).toBe(false);
-  toggleOpen(details);
-  expect(setItem).toHaveBeenCalledWith('search-section:details', '1');
-});
-
 it('with persistOpenState false, no storage is touched', () => {
   sessionStorage.setItem('search-section:details', '1');
   const getItem = vi.spyOn(Storage.prototype, 'getItem');

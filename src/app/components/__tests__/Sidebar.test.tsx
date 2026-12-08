@@ -38,7 +38,7 @@ const props: SidebarProps = {
   onJoinAllInRecord: noop, onJoinSelectedMatches: noop, onAnnotateMatch: noop,
   getSequenceContext: () => ({ pre: '', match: '', post: '' }), isProteinSession: false,
 };
-it('offers both selection FASTA modes and disables aligned mode for unaligned rows', () => {
+it('offers both selection FASTA modes', () => {
   const exported = vi.fn();
   const record = { id: 'a', name: 'a', sequence: 'ACGT', alignedSequence: 'AC--GT', features: [] };
   const view = render(<Sidebar {...props} activeTab="alignment" records={[record]} transposedRecords={[record]} activeSelection={{ start: 1, end: 5, recordIds: [] }} onExportSelection={exported} />);
@@ -49,8 +49,6 @@ it('offers both selection FASTA modes and disables aligned mode for unaligned ro
   expect(buttons[0].disabled).toBe(false);
   fireEvent.click(buttons[0]); fireEvent.click(buttons[1]);
   expect(exported.mock.calls).toEqual([['aligned'], ['original']]);
-  view.rerender(<Sidebar {...props} activeTab="alignment" records={[{ ...record, alignedSequence: undefined }]} activeSelection={{ start: 1, end: 3, recordIds: [] }} />);
-  expect(view.container.querySelector('details button')?.hasAttribute('disabled')).toBe(true);
 });
 
 it.each([

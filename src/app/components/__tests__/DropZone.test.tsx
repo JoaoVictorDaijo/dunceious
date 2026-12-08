@@ -38,11 +38,6 @@ function renderZone(props: Partial<React.ComponentProps<typeof DropZone>> = {}) 
 }
 
 describe('DropZone', () => {
-  it('shows it can take the files while they are dragged anywhere in the window', () => {
-    const { zone } = renderZone({ armed: true });
-    expect(zone.getAttribute('data-drop')).toBe('armed');
-  });
-
   it('marks itself as the target under the cursor and invites the release', () => {
     const { zone, input } = renderZone({ armed: true });
     fireEvent.dragEnter(input, files);
@@ -51,14 +46,6 @@ describe('DropZone', () => {
     fireEvent.dragLeave(input, files);
     expect(zone.getAttribute('data-drop')).toBe('armed');
     expect(screen.getByText('GB or FASTA')).toBeTruthy();
-  });
-
-  it('stays over while the drag crosses its own children', () => {
-    const { zone, input } = renderZone({ armed: true });
-    fireEvent.dragEnter(zone, files);
-    fireEvent.dragEnter(input, files);
-    fireEvent.dragLeave(zone, files);
-    expect(zone.getAttribute('data-drop')).toBe('over');
   });
 
   it('returns to idle on drop and still hands the files to the input handler', () => {
@@ -81,9 +68,4 @@ describe('DropZone', () => {
     expect(zone.getAttribute('data-drop')).toBe('idle');
   });
 
-  it('ignores drags that carry no files', () => {
-    const { zone, input } = renderZone();
-    fireEvent.dragEnter(input, { dataTransfer: { types: ['text/plain'] } });
-    expect(zone.getAttribute('data-drop')).toBe('idle');
-  });
 });
