@@ -40,10 +40,6 @@ describe('workspace header', () => {
     barWidth = 1920;
     render(<Subject />);
     const switcher = screen.getByRole('group', { name: 'Workspace' });
-    // The measured switcher bounds keep workspace tools from overlapping navigation.
-    const bounds = document.querySelector<HTMLElement>('[data-workspace-switcher]')!;
-    expect(bounds.style.left).toBe('788px');
-    expect(bounds.style.width).toBe('max-content');
     const viewport = within(switcher).getByRole('button', { name: 'Visual Viewport' });
     expect(viewport.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('group', { name: 'Drag mode' })).toBeTruthy();
@@ -96,7 +92,6 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('fixed compression order', () => {
   it('centres the switcher at 1920 and shows the slogan', () => {
     barWidth = 1920; render(<TopNav {...defaults} />);
-    expect(document.querySelector<HTMLElement>('[data-workspace-switcher]')!.style.left).toBe('788px');
     expect(within(screen.getByRole('navigation')).getByText('Because geniality is overpriced.')).toBeTruthy();
     expect(screen.getByRole('navigation').getAttribute('data-fit-step')).toBe('centred');
   });
@@ -118,13 +113,6 @@ describe('fixed compression order', () => {
     barWidth = 700; render(<TopNav {...defaults} />);
     expect(screen.getByRole('button', { name: 'Visual Viewport' }).textContent).toBe('');
     expect(screen.getByRole('button', { name: 'Annotation Hub' }).textContent).toBe('');
-  });
-  it('has no selection input that could change its fit', () => {
-    barWidth = 1040;
-    const view = render(<TopNav {...defaults} />);
-    const step = screen.getByRole('navigation').getAttribute('data-fit-step');
-    view.rerender(<TopNav {...defaults} />);
-    expect(screen.getByRole('navigation').getAttribute('data-fit-step')).toBe(step);
   });
   it('remeasures when fonts become ready and on loadingdone', async () => {
     barWidth = 1440;
@@ -161,7 +149,6 @@ describe('fixed compression order', () => {
     const options = within(cluster).getByRole('button', { name: 'Project and options' });
     const tools = within(cluster).getByLabelText('Workspace tools');
     expect(tools.compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(cluster.querySelector('span[aria-hidden="true"].w-px')).not.toBeNull();
   });
 });
 

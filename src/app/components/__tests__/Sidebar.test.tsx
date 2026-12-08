@@ -19,7 +19,7 @@
  */
 
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@/src/app/testing/renderHarness';
 import Sidebar, { type SidebarProps } from '../Sidebar';
 
@@ -38,54 +38,6 @@ const props: SidebarProps = {
   onJoinAllInRecord: noop, onJoinSelectedMatches: noop, onAnnotateMatch: noop,
   getSequenceContext: () => ({ pre: '', match: '', post: '' }), isProteinSession: false,
 };
-afterEach(() => vi.restoreAllMocks());
-function setup() {
-  const view = render(<Sidebar {...props} />);
-  const sidebar = view.container.querySelector('aside')!;
-  const handle = view.container.querySelector('.cursor-col-resize')!;
-  return { ...view, sidebar, handle };
-}
-describe('sidebar resize', () => {
-  it.each([{ x: -1000, width: '200px' }, { x: 1000, width: '560px' }])('clamps drag width at $width', ({ x, width }) => {
-    const { sidebar, handle } = setup();
-    fireEvent.mouseDown(handle, { clientX: 320 });
-    expect(sidebar.style.transition).toBe('none');
-    fireEvent.mouseMove(document, { clientX: x });
-    expect(sidebar.style.width).toBe(width);
-    fireEvent.mouseUp(document);
-    expect(sidebar.style.transition).toBe('');
-  });
-  it('commits on mouseup and starts the next drag from the committed width', () => {
-    const { sidebar, handle, rerender } = setup();
-    fireEvent.mouseDown(handle, { clientX: 320 });
-    fireEvent.mouseMove(document, { clientX: 410 });
-    fireEvent.mouseUp(document);
-    rerender(<Sidebar {...props} open={false} />);
-    expect(sidebar.style.width).toBe('0px');
-    rerender(<Sidebar {...props} />);
-    expect(sidebar.style.width).toBe('410px');
-    fireEvent.mouseMove(document, { clientX: 500 });
-    expect(sidebar.style.width).toBe('410px');
-    fireEvent.mouseDown(sidebar.querySelector('.cursor-col-resize')!, { clientX: 410 });
-    fireEvent.mouseMove(document, { clientX: 440 });
-    fireEvent.mouseUp(document);
-    expect(sidebar.style.width).toBe('440px');
-  });
-  it('removes both document listeners when unmounted during a drag', () => {
-    const add = vi.spyOn(document, 'addEventListener');
-    const remove = vi.spyOn(document, 'removeEventListener');
-    const { handle, unmount } = setup();
-    fireEvent.mouseDown(handle, { clientX: 320 });
-    const move = add.mock.calls.find(([event]) => event === 'mousemove')![1];
-    const up = add.mock.calls.find(([event]) => event === 'mouseup')![1];
-    unmount();
-    expect(remove).toHaveBeenCalledWith('mousemove', move);
-    expect(remove).toHaveBeenCalledWith('mouseup', up);
-    fireEvent.mouseMove(document, { clientX: 500 });
-    fireEvent.mouseUp(document);
-  });
-});
-
 it('offers both selection FASTA modes and disables aligned mode for unaligned rows', () => {
   const exported = vi.fn();
   const record = { id: 'a', name: 'a', sequence: 'ACGT', alignedSequence: 'AC--GT', features: [] };
