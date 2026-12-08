@@ -88,22 +88,29 @@ describe('serializer previews', () => {
   });
   it('an explicit empty type choice exports no annotations while keeping source', () => {
     const r = writeDetails(records[0], { organism: 'virus' });
-    expect(serializeExport([r], 'gff3', { types: new Set() }).text).not.toContain('\tgene\t');
-    expect(serializeExport([r], 'gff3', { types: new Set() }).report.writtenDetails.organism).toBe(1);
+    const { text, report } = serializeExport([r], 'gff3', { types: new Set() });
+    expect(text).not.toContain('\tgene\t');
+    expect(report.writtenDetails.organism).toBe(1);
   });
 });
 
+function withEditMarks(record: SeqRecord): SeqRecord {
+  return { ...record, features: record.features.map((feature, index) => ({
+    ...feature, hubEdit: index ? 'added' : 'edited',
+  })) };
+}
 
 it.each(['genbank', 'genpept', 'fasta'] as const)('does not leak annotation edit marks into %s', format => {
   const original = { ...records[0], moleculeType: format === 'genpept' ? 'protein' as const : 'dna' as const };
-  const marked = { ...original, features: original.features.map((feature, index) => ({ ...feature, hubEdit: index ? 'added' as const : 'edited' as const })) };
+  const marked = withEditMarks(original);
   const dispatch = format === 'genpept' ? 'genbank' : format;
-  expect(serializeExport([marked], dispatch).text).toBe(serializeExport([original], dispatch).text);
-  expect(serializeExport([marked], dispatch).text).not.toContain('hubEdit');
+  const { text } = serializeExport([marked], dispatch);
+  expect(text).toBe(serializeExport([original], dispatch).text);
+  expect(text).not.toContain('hubEdit');
 });
 it('lets annotation edit marks change only the GFF3 source of added features', () => {
   const original = records[0];
-  const marked = { ...original, features: original.features.map((feature, index) => ({ ...feature, hubEdit: index ? 'added' as const : 'edited' as const })) };
+  const marked = withEditMarks(original);
   const rows = (text: string) => text.split('\n').map(line => line.split('\t'));
   const before = rows(serializeExport([original], 'gff3').text);
   const after = rows(serializeExport([marked], 'gff3').text);
@@ -156,7 +163,6 @@ it('reports an ambiguous local GFF3 parent even if the selection exports only on
   ]);
   expect(describeExport([input], 'gff3', options).report.droppedAttributes).toBe(1);
 });
-
 
 it('preserves origin-crossing GenBank joins through export filtering and re-import', () => {
   const record = writeDetails(createOriginCrossingRecord(), { organism: 'Hepatitis B virus' });

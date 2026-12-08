@@ -27,13 +27,12 @@ import type { SeqRecord } from '@/src/domain/bio/types';
 const file = (name: string) => ({ name });
 
 describe('drop routing', () => {
-  it.each(['gb', 'genbank', 'fasta', 'fa', 'GB', 'FASTA'])('routes %s as sequences', ext => {
+  it.each([
+    ...['gb', 'genbank', 'fasta', 'fa', 'GB', 'FASTA'].map(ext => ({ ext, destination: 'sequences' })),
+    ...['gff', 'gff3', 'bed', 'bedgraph'].map(ext => ({ ext, destination: 'annotations' })),
+  ])('routes $ext as $destination', ({ ext, destination }) => {
     const item = file(`camel.${ext}`);
-    expect(routeDroppedFiles([item])).toEqual({ kind: 'batch', sequences: [item], annotations: [] });
-  });
-  it.each(['gff', 'gff3', 'bed', 'bedgraph'])('routes %s as annotations', ext => {
-    const item = file(`camel.${ext}`);
-    expect(routeDroppedFiles([item])).toEqual({ kind: 'batch', sequences: [], annotations: [item] });
+    expect(routeDroppedFiles([item])).toEqual({ kind: 'batch', sequences: [], annotations: [], [destination]: [item] });
   });
   it('routes a project only when it is alone', () => {
     expect(routeDroppedFiles([file('workspace.json')])).toEqual({ kind: 'project', file: file('workspace.json') });
@@ -84,7 +83,6 @@ it('marks repeated incoming IDs across separate files as ambiguous', async () =>
   });
   expect(received).toEqual({ x: null });
 });
-
 
 it('keeps sequence file order when the second read finishes first', async () => {
   let resolveFirst!: (text: string) => void;

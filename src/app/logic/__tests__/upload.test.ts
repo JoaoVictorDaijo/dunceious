@@ -37,30 +37,17 @@ function makeMockReader() {
 
 const dummyFile = (name = 'f.gb') => ({ name }) as unknown as File;
 
-// ---------------------------------------------------------------------------
-// takeFiles — #73: snapshot the selection and reset the input so the same file
-// can be re-picked (a native <input type=file> fires no change for a repeat value).
-// ---------------------------------------------------------------------------
-
 describe('takeFiles', () => {
-  it('returns the selected files and resets the input value', () => {
-    const f = dummyFile();
-    const input = { files: [f], value: 'C:/fakepath/f.gb' };
-    expect(takeFiles(input)).toEqual([f]);
-    expect(input.value).toBe('');
-  });
-
-  it('returns an empty array (and clears value) when nothing is selected', () => {
-    const input = { files: null, value: 'stale' };
-    expect(takeFiles(input)).toEqual([]);
+  const f = dummyFile();
+  it.each([
+    { files: [f], value: 'C:/fakepath/f.gb', expected: [f] },
+    { files: null, value: 'stale', expected: [] },
+  ])('returns the selection and clears $value', ({ files, value, expected }) => {
+    const input = { files, value };
+    expect(takeFiles(input)).toEqual(expected);
     expect(input.value).toBe('');
   });
 });
-
-// ---------------------------------------------------------------------------
-// readFileAsText — #74: a failed/aborted read must REJECT (native FileReader
-// signals these via onerror/onabort), so callers can settle their state.
-// ---------------------------------------------------------------------------
 
 describe('readFileAsText', () => {
   it('resolves with the text content on load', async () => {
@@ -72,26 +59,17 @@ describe('readFileAsText', () => {
     expect(reader.readAsText).toHaveBeenCalledOnce();
   });
 
-  it('rejects when the read errors', async () => {
+  it.each([
+    { event: 'onerror', error: new Error('disk failure'), expected: 'disk failure' },
+    { event: 'onabort', error: null, expected: /abort/i },
+  ] as const)('rejects the read on $event', async ({ event, error, expected }) => {
     const reader = makeMockReader();
-    const p = readFileAsText(dummyFile(), () => reader);
-    reader.error = new Error('disk failure');
-    reader.onerror!();
-    await expect(p).rejects.toThrow('disk failure');
-  });
-
-  it('rejects when the read is aborted', async () => {
-    const reader = makeMockReader();
-    const p = readFileAsText(dummyFile(), () => reader);
-    reader.onabort!();
-    await expect(p).rejects.toThrow(/abort/i);
+    const pending = readFileAsText(dummyFile(), () => reader);
+    reader.error = error;
+    reader[event]!();
+    await expect(pending).rejects.toThrow(expected);
   });
 });
-
-// ---------------------------------------------------------------------------
-// postToWorker — #74: dispatch only when a worker exists; report absence so the
-// caller can settle instead of hanging on a silent no-op.
-// ---------------------------------------------------------------------------
 
 describe('postToWorker', () => {
   const request = { type: 'PARSE_GENBANK', filename: 'fixture.fa', content: 'x' } as BioWorkerRequest;
@@ -106,11 +84,6 @@ describe('postToWorker', () => {
     expect(postToWorker(null, request)).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// dispatchFile — #74: read → build request → post; settle processing on ANY
-// failure (read error, or absent worker) so the overlay never hangs.
-// ---------------------------------------------------------------------------
 
 describe('dispatchFile', () => {
   const request = { type: 'PARSE_GENBANK', filename: 'fixture.fa', content: 'ATGC' } as BioWorkerRequest;

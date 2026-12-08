@@ -32,17 +32,12 @@ const records = [record('x', []), record('r', own)];
 const transposed = [record('r', own.map(f => ({ ...f, start: f.start + 2, end: f.end + 2 })))];
 
 describe('featureIndexOf', () => {
-  it('trusts the index a hub copy carries', () => {
-    const hubCopy = { ...own[2], index: 2 } as BioFeature & { index: number };
-    expect(featureIndexOf(records, transposed, 'r', hubCopy)).toBe(2);
-  });
-
-  it('finds a feature from the record itself by identity', () => {
-    expect(featureIndexOf(records, transposed, 'r', own[1])).toBe(1);
-  });
-
-  it('resolves a transposed copy by its position in the aligned record', () => {
-    expect(featureIndexOf(records, transposed, 'r', transposed[0].features[2])).toBe(2);
+  it.each([
+    ['hub copy', { ...own[2], index: 2 } as BioFeature & { index: number }, 2],
+    ['record feature', own[1], 1],
+    ['aligned copy', transposed[0].features[2], 2],
+  ])('resolves a %s to its stored index', (_, selected, expected) => {
+    expect(featureIndexOf(records, transposed, 'r', selected)).toBe(expected);
   });
 
   it('returns -1 for a feature in neither list or an unknown record', () => {

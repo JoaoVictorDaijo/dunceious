@@ -22,48 +22,18 @@ import { describe, it, expect } from 'vitest';
 import { makeUniqueId, sanitizeId } from '../idHelpers';
 
 describe('makeUniqueId', () => {
-  it('returns the baseId if it is unique (case-insensitive)', () => {
-    const existing = ['seq1', 'seq2', 'seq3'];
-    const result = makeUniqueId('seq4', existing);
-    expect(result).toBe('seq4');
-  });
-
-  it('appends _1 if the baseId already exists', () => {
-    const existing = ['seq1', 'seq2', 'seq1'];
-    const result = makeUniqueId('seq1', existing);
-    expect(result).toBe('seq1_1');
-  });
-
-  it('uses case-insensitive collision detection', () => {
-    const existing = ['SEQ1', 'seq2'];
-    const result = makeUniqueId('seq1', existing);
-    expect(result).toBe('seq1_1');
-  });
-
-  it('increments the suffix until finding an available name', () => {
-    const existing = ['seq1', 'seq1_1', 'seq1_2', 'seq1_3'];
-    const result = makeUniqueId('seq1', existing);
-    expect(result).toBe('seq1_4');
-  });
-
-  it('handles empty existing ID list', () => {
-    const result = makeUniqueId('seq1', []);
-    expect(result).toBe('seq1');
-  });
-
-  it('preserves the original case of the baseId', () => {
-    const existing = ['Seq1', 'Seq2'];
-    const result = makeUniqueId('Seq1', existing);
-    expect(result).toBe('Seq1_1');
-  });
-
-  it('handles mixed case in existing IDs', () => {
-    const existing = ['SeQ1', 'SEQ2', 'seq1_1'];
-    const result = makeUniqueId('seq1', existing);
-    expect(result).toBe('seq1_2');
+  it.each([
+    ['seq4', ['seq1', 'seq2', 'seq3'], 'seq4'],
+    ['seq1', ['seq1', 'seq2', 'seq1'], 'seq1_1'],
+    ['seq1', ['SEQ1', 'seq2'], 'seq1_1'],
+    ['seq1', ['seq1', 'seq1_1', 'seq1_2', 'seq1_3'], 'seq1_4'],
+    ['seq1', [], 'seq1'],
+    ['Seq1', ['Seq1', 'Seq2'], 'Seq1_1'],
+    ['seq1', ['SeQ1', 'SEQ2', 'seq1_1'], 'seq1_2'],
+  ])('allocates %s against %j as %s', (base, existing, expected) => {
+    expect(makeUniqueId(base, existing)).toBe(expected);
   });
 });
-
 
 describe('sanitizeId', () => {
   it.each([
