@@ -30,6 +30,7 @@ import { parseLocation } from '@/src/core/genbank/locationParser';
 import { assignTranslationLanes } from '../../cds';
 import fixture from '@/src/domain/bio/__tests__/fixtures/ncbi-genetic-codes.biopython.json';
 import type { BioFeature } from '@/src/domain/bio/types';
+import { sequenceProps } from './sequenceHarness';
 
 let recorder: CanvasRecorder;
 beforeEach(() => { recorder = installCanvasRecorder(); });
@@ -37,14 +38,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 function props(seq: string, feature: BioFeature): SequenceTrackProps {
   if (feature.metadata?.transl_table !== '99' || feature.locationString) feature.segments ??= feature.locationString ? parseLocation(feature.locationString).segments : [{ start: feature.start, end: feature.end }];
-  return {
-    seq, moleculeType: 'dna',
-    xScale: d3.scaleLinear().domain([0, seq.length]).range([0, seq.length * 20]),
-    viewportWidth: seq.length * 20, y: 100, zoomLevel: 20, scrollX: 0,
-    showTranslation: true, features: [feature],
-    translationLanes: assignTranslationLanes([feature], seq),
-    searchResults: [], allSearchResults: [], currentSearchIdx: -1,
-  };
+  return sequenceProps(seq, [feature]);
 }
 
 // Residues follow the independent Biopython fixture; complete dual-coding CDS ends follow TRANS-1.
