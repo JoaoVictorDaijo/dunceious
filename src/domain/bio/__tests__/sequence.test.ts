@@ -176,6 +176,8 @@ describe('classifyLocusMoleculeType', () => {
     ['classifies an "aa" LOCUS as protein', 'LOCUS  P1  100 aa  linear  UNK 01-JAN-2020', 'protein'],
     ['classifies an RNA molecule token as rna', 'LOCUS  R1  100 bp  mRNA  linear', 'rna'],
     ['classifies a bp/DNA LOCUS as dna', 'LOCUS  D1  100 bp  DNA  linear', 'dna'],
+    // GenBank 274.0 §3.4.4.1–2 uses the declared molecule field independently of the identifier.
+    ['uses declared DNA when the LOCUS identifier contains RNA', 'LOCUS  mRNA_like  100 bp  DNA  linear', 'dna'],
   ] as const)('%s', (_label, locus, expected) => {
     expect(classifyLocusMoleculeType(locus)).toBe(expected);
   });
@@ -274,6 +276,8 @@ describe('alignedToOriginalPositions', () => {
     const seq = '--A-TG-AAA-TAA--';
     const positions = alignedToOriginalPositions(seq);
     expect(positions.length).toBe(seq.length + 1);
+    // A, T, G, A, A, A, T, A, A at columns 2, 4, 5, 7–9 and 11–13 each advance the next boundary by one.
+    expect([...positions]).toEqual([0, 0, 0, 1, 1, 2, 3, 3, 4, 5, 6, 6, 7, 8, 9, 9, 9]);
     for (let col = 0; col <= seq.length; col++) expect(positions[col]).toBe(getOriginalPos(seq, col));
   });
 

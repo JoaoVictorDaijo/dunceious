@@ -39,4 +39,8 @@ it.each([
   expect(result.codons.map(c => c.contextual)).toEqual(contextual);
   expect(result.codons.find(c => c.terminalRemoved)?.alignedIndices).toEqual(terminal);
   if (raw) expect(result.exceptions).toMatchObject([{ raw, status: 'applied', codonIndex: 1 }]);
+  else {
+    // These rows supply zero /transl_except qualifiers, so there are no exceptions to record.
+    expect(result.exceptions ?? []).toHaveLength(0);
+  }
 });
