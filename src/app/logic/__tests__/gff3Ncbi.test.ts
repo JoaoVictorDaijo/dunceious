@@ -171,7 +171,7 @@ it.each([true, false])('reports in-bounds circular end rows with landmark declar
   const cds = record.features.find(feature => feature.type === 'CDS')!;
   expect.soft(conceptualTranslation(cds, record)).toMatchObject({ status: 'ok', residues: 'MK' });
   expect.soft(cds).toMatchObject({ start: 0, end: 12, segments: [{ start: 0, end: 3 }, { start: 6, end: 12 }] });
-  expect(warnings).toEqual([expect.stringMatching(/workspace-circle.*end-touching.*separate intervals.*older Dunceious.*sequence and translation/i)]);
+  expect(warnings).toEqual([expect.stringMatching(/workspace-circle.*end-touching.*separate intervals.*sequence and translation/i)]);
 });
 
 function attachCds(sequence: string, rows: string[], isCircular = false, declareCircular = isCircular) {

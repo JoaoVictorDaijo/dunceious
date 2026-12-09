@@ -89,8 +89,7 @@ function phaseState(feature: BioFeature, segments: FeatureSegment[]): string {
 function partPhases(feature: BioFeature, segments: FeatureSegment[]): string[] {
   if (!isCds(feature)) return segments.map(() => '.');
   const imported = feature.metadata?._gffPhases;
-  const legacy = !feature.metadata?._gffPhaseState && feature.metadata?.codon_start === undefined;
-  if (imported && (legacy || feature.metadata?._gffPhaseState === phaseState(feature, segments))) {
+  if (imported && feature.metadata?._gffPhaseState === phaseState(feature, segments)) {
     try {
       const phases: unknown = JSON.parse(imported);
       if (Array.isArray(phases) && phases.length === segments.length && phases.every(p => /^[012]$/.test(String(p)))) {
@@ -101,8 +100,7 @@ function partPhases(feature: BioFeature, segments: FeatureSegment[]): string[] {
     }
   }
 
-  const initial = legacy && /^[012]$/.test(feature.metadata?.phase ?? '') ? Number(feature.metadata!.phase) : 0;
-  let phase = Math.max(0, Math.min(2, Number(feature.metadata?.codon_start ?? initial + 1) - 1));
+  let phase = Math.max(0, Math.min(2, Number(feature.metadata?.codon_start ?? 1) - 1));
   if (!Number.isInteger(phase)) phase = 0;
   const result = segments.map(() => '0');
   const order = segments.map((_, i) => i);
@@ -438,13 +436,11 @@ function readRows(content: string, lengths: Map<string, number>): AnnotationRow[
     const startLimit = /^\.,(\d+)$/.exec(metadata.start_range ?? '')?.[1];
     const endLimit = /^(\d+),\.$/.exec(metadata.end_range ?? '')?.[1];
     const marks = {
-      ...((startLimit || metadata.insdc_partial_start === '<') && { partialStart: true as const }),
-      ...((endLimit || metadata.insdc_partial_end === '>') && { partialEnd: true as const }),
+      ...(startLimit && { partialStart: true as const }),
+      ...(endLimit && { partialEnd: true as const }),
       ...(startLimit && startLimit !== String(start + 1) && { gffStartRange: { boundary: start, limit: startLimit } }),
       ...(endLimit && endLimit !== String(end) && { gffEndRange: { boundary: end, limit: endLimit } }),
     };
-    delete metadata.insdc_partial_start;
-    delete metadata.insdc_partial_end;
     metadata.source = decodeSource(source);
     metadata.phase = phase;
     if (score !== '.') metadata.score = score;
@@ -599,7 +595,7 @@ export function parseGFF3(content: string): {
           && parts.some(part => part.end === end && part.start > 0 && part.start < part.end)) {
         (notices[seqid] ??= []).push({
           circularEnd: end,
-          message: `${feature.name} has rows at both ends of the circular landmark, read as separate intervals. Older Dunceious exports used two rows for some origin crossings. If these rows describe one crossing interval, this feature's sequence and translation may be incorrect. GFF3 represents a crossing as one row whose end exceeds the landmark length.`,
+          message: `${feature.name} has rows at both ends of the circular landmark, read as separate intervals. If these rows describe one crossing interval, this feature's sequence and translation may be incorrect. GFF3 represents a crossing as one row whose end exceeds the landmark length.`,
         });
       }
       if (!isCds(feature)) continue;

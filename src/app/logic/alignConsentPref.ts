@@ -37,11 +37,6 @@ interface AlignConsent { acceptedAt: string }
 // a refresh, so it is deliberately not used.
 let consent: AlignConsent | null = null;
 
-// Earlier versions kept the agreement in localStorage; drop it so it is neither
-// honoured nor left behind.
-const LEGACY_STORAGE_KEY = 'dunceious.alignConsent';
-try { window.localStorage.removeItem(LEGACY_STORAGE_KEY); } catch { /* storage blocked or absent */ }
-
 export function readAlignConsent(): AlignConsent | null {
   return consent;
 }

@@ -21,7 +21,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const acceptedAt = '2026-10-09T12:00:00.000Z';
-const key = 'dunceious.alignConsent';
 let pref: typeof import('../alignConsentPref');
 let values: Map<string, string>;
 
@@ -36,7 +35,6 @@ beforeEach(async () => {
   vi.stubGlobal('window', { localStorage: {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => values.set(key, value),
-    removeItem: (key: string) => values.delete(key),
   } });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -56,18 +54,5 @@ describe('alignment consent (this page load only)', () => {
     expect(values.size).toBe(0);
     const nextPageLoad = await loadConsent();
     expect(nextPageLoad.readAlignConsent()).toBeNull();
-  });
-  it('ignores and deletes an agreement persisted by an earlier version', async () => {
-    values.set(key, JSON.stringify({ version: 1, acceptedAt }));
-    const nextPageLoad = await loadConsent();
-    expect(nextPageLoad.readAlignConsent()).toBeNull();
-    expect(values.has(key)).toBe(false);
-  });
-  it('loads when storage access is blocked', async () => {
-    vi.stubGlobal('window', { get localStorage() { throw new Error('blocked'); } });
-    const blocked = await loadConsent();
-    expect(blocked.readAlignConsent()).toBeNull();
-    blocked.writeAlignConsent(new Date(acceptedAt));
-    expect(blocked.readAlignConsent()).toEqual({ acceptedAt });
   });
 });

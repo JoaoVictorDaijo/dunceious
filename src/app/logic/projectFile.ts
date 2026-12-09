@@ -110,24 +110,9 @@ function samePart(a: FeatureSegment, b: FeatureSegment): boolean {
     && a.partialStart === b.partialStart && a.partialEnd === b.partialEnd;
 }
 
-function recoverPartialEnds(part: FeatureSegment, parsed?: FeatureSegment): FeatureSegment {
-  return {
-    ...part,
-    ...(part.partialStart === undefined && parsed?.partialStart && { partialStart: true as const }),
-    ...(part.partialEnd === undefined && parsed?.partialEnd && { partialEnd: true as const }),
-  };
-}
-
-function matchesLegacyParts(stored: FeatureSegment[] | undefined, parsed: FeatureSegment[]): boolean {
-  return stored === undefined || stored.length === parsed.length
-    && stored.every((part, i) => samePart(recoverPartialEnds(part, parsed[i]), parsed[i]));
-}
-
 /**
- * Projects saved before features carried `operator`, `betweenBases`, per-end partial flags,
- * `writtenOrder` and `remoteParts` hold them only in `locationString`, which the first edit clears;
- * read them from that text while it is still there. Remote intervals were stored as local
- * segments then, so a feature that has them is re-read from its text whole (#245).
+ * A feature keeps its INSDC text only until an edit changes its location, so the text must parse
+ * to exactly the stored geometry; any disagreement refuses the project.
  */
 function readProjectLocation(feature: BioFeature, record: SeqRecord): BioFeature {
   if (feature.locationString === undefined) return feature;
@@ -143,44 +128,19 @@ function readProjectLocation(feature: BioFeature, record: SeqRecord): BioFeature
   }
   const parsed: LocationData = undrawnBond ? undrawnProteinBondGeometry() : parseLocation(feature.locationString, landmark, protein);
 
-  if (feature.operator !== undefined && feature.operator !== parsed.operator) {
-    throw new Error(description + ' disagrees with its stored operator.');
-  }
-  const geometryError = () => new Error(description + ' disagrees with its stored geometry.');
-
-  const envelopeMatches = feature.start === parsed.start && feature.end === parsed.end;
-  const remoteMissing = parsed.remoteParts && feature.remoteParts === undefined;
-  const legacyRemoteGeometry = remoteMissing && (!envelopeMatches
-    || !matchesLegacyParts(feature.segments, parsed.segments));
-  let geometry = feature;
-  if (legacyRemoteGeometry) {
-    const legacy = parseLocation(feature.locationString.replace(/\s/g, '').replace(/(^|[(,])[^():,]+:/g, '$1'), landmark);
-    if (feature.start !== legacy.start || feature.end !== legacy.end || feature.strand !== legacy.strand
-      || feature.writtenOrder?.some((rank, i) => rank !== (legacy.writtenOrder?.[i] ?? i))
-      || !matchesLegacyParts(feature.segments, legacy.segments)) throw geometryError();
-    geometry = { ...feature, ...parsed };
-  } else if (!envelopeMatches || feature.strand !== parsed.strand) throw geometryError();
-
-  const stored = geometry.segments ?? (parsed.segments.length === 1 ? [{ start: geometry.start, end: geometry.end }] : undefined);
-  const next = {
-    ...geometry,
-    ...(stored && { segments: stored.map((part, i) => recoverPartialEnds(part, parsed.segments[i])) }),
-    ...(feature.betweenBases === undefined && parsed.betweenBases && { betweenBases: true as const }),
-    ...(feature.operator === undefined && parsed.operator && { operator: parsed.operator }),
-    ...(feature.writtenOrder === undefined && parsed.writtenOrder && { writtenOrder: parsed.writtenOrder }),
-    ...(remoteMissing && { remoteParts: parsed.remoteParts }),
-  };
-  const parts = next.segments ?? [];
-  const remote = [...next.remoteParts ?? []].sort((a, b) => a.index - b.index);
+  if (feature.operator !== parsed.operator) throw new Error(description + ' disagrees with its stored operator.');
+  const parts = feature.segments ?? (parsed.segments.length === 1 ? [{ start: feature.start, end: feature.end }] : []);
+  const remote = [...feature.remoteParts ?? []].sort((a, b) => a.index - b.index);
   const parsedRemote = parsed.remoteParts ?? [];
-  if (next.betweenBases !== parsed.betweenBases
+  if (feature.start !== parsed.start || feature.end !== parsed.end || feature.strand !== parsed.strand
+    || feature.betweenBases !== parsed.betweenBases
     || parts.length !== parsed.segments.length || !parts.every((part, i) => samePart(part, parsed.segments[i]))
-    || parts.some((_, i) => (next.writtenOrder?.[i] ?? i) !== (parsed.writtenOrder?.[i] ?? i))
+    || parts.some((_, i) => (feature.writtenOrder?.[i] ?? i) !== (parsed.writtenOrder?.[i] ?? i))
     || remote.length !== parsedRemote.length || !remote.every((part, i) =>
       part.index === parsedRemote[i].index && part.accession === parsedRemote[i].accession && samePart(part, parsedRemote[i]))) {
-    throw geometryError();
+    throw new Error(description + ' disagrees with its stored geometry.');
   }
-  return next;
+  return feature.segments ? feature : { ...feature, segments: parts };
 }
 
 export function parseProject(text: string, addLog: (message: string) => void = console.warn): { ok: true; project: ProjectFile } | { ok: false; message: string } {

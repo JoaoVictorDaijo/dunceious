@@ -386,7 +386,8 @@ range in the export report and preview. A moved or clipped boundary uses
 The full-length `gbkey=Src` region carries any source interval's marks at the record boundaries.
 Attaching that region to a sequence preserves its open bounds on every matching source endpoint
 and reports a bound with no matching source endpoint in the attachment log.
-Import also reads the private `insdc_partial_*` attributes from older Dunceious exports.
+Import does not read the private `insdc_partial_*` attributes earlier Dunceious versions wrote; they
+stay in metadata like any other unknown attribute.
 
 ## FMT-12. Dated EBI submission and result contracts
 
@@ -463,18 +464,17 @@ compatible external contract ([Biopython SeqIO](https://biopython.org/docs/lates
 establish Dunceious migration or retention semantics.
 
 **Dunceious.** Unknown against external authority: `src/app/logic/projectFile.ts:57` writes
-private state with format 2; `src/app/logic/projectFile.ts:186` validates local shapes and rejects
+private state with format 2; `src/app/logic/projectFile.ts:146` validates local shapes and rejects
 case-insensitive duplicate IDs. No runtime round-trip evidence is claimed. The current exact-version
 rejection and shape checks are implementation evidence only. The owner-confirmed gap contract
 (2026-11-06, #286) additionally refuses any `sequence` containing `-` or `.`, and any set of
 aligned rows with unequal widths. Project load checks retained locations with the
 [GenBank location validator](locations.md#genbank-import-enforcement) using the record's bounds and
-topology, and names the feature and literal location text on refusal. It compares the stored
-envelope before filling missing legacy fields and refuses conflicting stored geometry or operators.
-The legacy remote-location migration is the exception: if the stored geometry matches the
-location with its accession prefixes removed, load separates those remote intervals from the
-local parts and corrects the envelope that counted them locally. The format
-remains 2, and each existing aligned-row residue
+topology, and names the feature and literal location text on refusal. The text must parse to
+exactly the stored envelope, strand, operator, between-base marker, parts with their partial
+flags, written order and remote intervals; load never fills a missing field from it and refuses
+any disagreement, so a project an earlier version saved without those fields does not open. The
+format remains 2, and each existing aligned-row residue
 check still applies; valid mixed aligned and unaligned projects remain accepted. Owner choices remain whether to
 retain that contract or define migrations, and which states/fields must survive; no cited source
 selects an alternative or a new schema.

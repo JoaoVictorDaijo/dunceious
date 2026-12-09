@@ -218,21 +218,6 @@ function serializeRecord(r: SeqRecord, report: ExportReport): string {
     if (!isProtein && feature.type !== 'source' && feature.name && feature.name !== feature.type && !['gene', 'product', 'locus_tag', 'standard_name'].some(key => metadata[key])) {
       metadata.standard_name = feature.name;
     }
-    if (feature.type === 'CDS' && !metadata.codon_start) {
-      let phase = metadata.phase;
-      if (metadata._gffPhases) {
-        try {
-          const phases: unknown = JSON.parse(metadata._gffPhases);
-          if (Array.isArray(phases)) {
-            const reverse = feature.strand === -1 && !feature.segments?.some(part => part.strand !== undefined);
-            phase = String(phases[reverse ? phases.length - 1 : 0]);
-          }
-        } catch {
-          // Malformed part phases retain the single-feature phase fallback.
-        }
-      }
-      if (/^[012]$/.test(phase ?? '')) metadata.codon_start = String(Number(phase) + 1);
-    }
     gb += serializeCodeBreaks(feature, r, report);
     for (const [key, value] of Object.entries(metadata)) {
       if (key.startsWith('_')) continue;

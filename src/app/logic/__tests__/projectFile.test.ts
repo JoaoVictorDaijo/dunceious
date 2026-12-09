@@ -37,10 +37,10 @@ const state = { name: 'Project', records: [record], featureColors: { gene: '#123
 const roundTrip = (overrides: Partial<ProjectState> = {}) =>
   parseProject(serializeProject({ ...state, ...overrides }));
 
-function loadLegacyFeature({ type, name, ...feature }: Record<string, unknown>, length = 30) {
-  const legacy = { ...record, sequence: 'A'.repeat(length), alignedSequence: undefined,
+function loadFeature({ type, name, ...feature }: Record<string, unknown>, length = 30) {
+  const loaded = { ...record, sequence: 'A'.repeat(length), alignedSequence: undefined,
     features: [{ type, name, strand: 1, ...feature } as never] };
-  const result = roundTrip({ records: [legacy] });
+  const result = roundTrip({ records: [loaded] });
   if (!result.ok) throw new Error(result.message);
   return result.project.records[0].features[0];
 }
@@ -158,18 +158,21 @@ it('refuses partly stranded pieces naming the feature, retains invalid geometry,
   expect(JSON.parse(serializeProject({ ...state, records: [{ ...record, features: [invalid] }] })).records[0].features[0]).not.toHaveProperty('biological');
 });
 
-describe('project locations saved before operators and sites', () => {
-  it('reads the operator of an order() feature from its location text', () => {
-    expect(loadLegacyFeature({ type: 'misc_feature', name: 'f', start: 0, end: 13, segments: [{ start: 0, end: 3 }, { start: 10, end: 13 }], locationString: 'order(1..3,11..13)' }).operator).toBe('order');
+// A project never fills a location field from the retained text: a field the text implies but the
+// feature lacks refuses the project.
+describe('project location fields against retained text', () => {
+  it('refuses order() text on a feature without a stored operator', () => {
+    expect(() => loadFeature({ type: 'misc_feature', name: 'f', start: 0, end: 13, segments: [{ start: 0, end: 3 }, { start: 10, end: 13 }], locationString: 'order(1..3,11..13)' }))
+      .toThrow(/Feature f.*order.*stored operator/);
   });
 
-  it('recovers an omitted site marker and segment when the saved envelope agrees', () => {
-    expect(loadLegacyFeature({ type: 'misc_feature', name: 'f', start: 10, end: 10, locationString: '10^11' }))
-      .toMatchObject({ start: 10, end: 10, segments: [{ start: 10, end: 10 }], betweenBases: true });
+  it('refuses site text on a feature without the between-base marker', () => {
+    expect(() => loadFeature({ type: 'misc_feature', name: 'f', start: 10, end: 10, locationString: '10^11' }))
+      .toThrow(/Feature f.*10\^11.*stored geometry/);
   });
 
-  it('refuses inconsistent legacy origin-site geometry on a linear record', () => {
-    expect(() => loadLegacyFeature({ type: 'misc_feature', name: 'f', start: 29, end: 1, locationString: '30^1' })).toThrow(/Feature f.*30\^1.*between-base positions do not adjoin/);
+  it('refuses inconsistent origin-site geometry on a linear record', () => {
+    expect(() => loadFeature({ type: 'misc_feature', name: 'f', start: 29, end: 1, locationString: '30^1' })).toThrow(/Feature f.*30\^1.*between-base positions do not adjoin/);
   });
 
   it.each([{ operator: 'splice' }, { betweenBases: 'yes' }])('refuses the invalid location field %o', field => {
@@ -200,33 +203,28 @@ it('refuses a saved interval that disagrees with a retained between-base site', 
   expect(result).toEqual({ ok: false, message: 'Feature cut location "2^3" disagrees with its stored geometry.' });
 });
 
-// LOC-4 for projects saved before the partial flags existed: the text still holds < and >, and the
-// stored segments are the ones that text was read as, so the flags are copied onto them.
-describe('project partial ends saved before the flags', () => {
-  it('reads the markers of <1..20 from its text', () => {
-    expect(loadLegacyFeature({ type: 'CDS', name: 'c', start: 0, end: 20, segments: [{ start: 0, end: 20 }], locationString: '<1..20' }).segments)
-      .toEqual([{ start: 0, end: 20, partialStart: true }]);
+describe('project partial ends against retained text', () => {
+  it('refuses <1..20 text on a segment without the partial flag', () => {
+    expect(() => loadFeature({ type: 'CDS', name: 'c', start: 0, end: 20, segments: [{ start: 0, end: 20 }], locationString: '<1..20' }))
+      .toThrow(/Feature c.*<1\.\.20.*stored geometry/);
   });
 
   it('refuses segments whose coordinates disagree with the retained text', () => {
-    expect(() => loadLegacyFeature({ type: 'CDS', name: 'c', start: 0, end: 15, segments: [{ start: 0, end: 15 }], locationString: '<1..20' }))
+    expect(() => loadFeature({ type: 'CDS', name: 'c', start: 0, end: 15, segments: [{ start: 0, end: 15 }], locationString: '<1..20' }))
       .toThrow(/Feature c.*<1\.\.20.*stored geometry/);
   });
 });
 
-it('reads the written order of a nested complement from its text', () => {
-  const feature = loadLegacyFeature({ type: 'misc_feature', name: 'n',
+it('refuses a nested complement whose written order is not stored', () => {
+  expect(() => loadFeature({ type: 'misc_feature', name: 'n', operator: 'join',
     start: 0, end: 12, segments: [{ start: 9, end: 12, strand: -1 }, { start: 0, end: 3, strand: 1 }],
-    locationString: 'complement(join(complement(1..3),10..12))' });
-  expect(feature.writtenOrder).toEqual([1, 0]);
+    locationString: 'complement(join(complement(1..3),10..12))' })).toThrow(/Feature n.*stored geometry/);
 });
 
-it('moves J00194.1:100..202 out of the local segments', () => {
-  const feature = loadLegacyFeature({ type: 'CDS', name: 'r',
+it('refuses a remote interval stored as a local segment', () => {
+  expect(() => loadFeature({ type: 'CDS', name: 'r', operator: 'join',
     start: 0, end: 202, segments: [{ start: 0, end: 100 }, { start: 99, end: 202 }],
-    locationString: 'join(1..100,J00194.1:100..202)' }, 300);
-  expect(feature).toMatchObject({ segments: [{ start: 0, end: 100 }], start: 0, end: 100,
-    remoteParts: [{ accession: 'J00194.1', start: 99, end: 202, strand: 1, index: 1 }] });
+    locationString: 'join(1..100,J00194.1:100..202)' }, 300)).toThrow(/Feature r.*J00194\.1.*stored geometry/);
 });
 
 it.each([

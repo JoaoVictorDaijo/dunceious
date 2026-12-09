@@ -202,8 +202,7 @@ Import compares unrolled row coordinates when the coordinate-order rule applies,
 splits the extended row into two origin-side intervals for evaluation. When that rule changes
 file order on a landmark declared circular in the GFF3, attachment reports the choice.
 Attachment also reports separate in-bounds rows that reach both ends of a
-circular record when no row is extended. Older Dunceious exports used that shape for some
-continuous crossings. Interpreting those rows as separate intervals can change the feature's
+circular record when no row is extended. Interpreting those rows as separate intervals can change the feature's
 sequence and translation.
 Private order attributes preserve the written order of disjoint INSDC joins and remote intervals.
 For explicit per-part strands, rows follow evaluation order and `insdc_written_order` carries
