@@ -73,7 +73,7 @@ function prepareEditedFeature(feature: BioFeature, previous: BioFeature | undefi
   if (!previous && !marked.segments?.length && !marked.remoteParts?.length && marked.start < marked.end) {
     marked.segments = [{ start: marked.start, end: marked.end }];
   }
-  if (previous && (boundsChanged || previous.strand !== feature.strand
+  if (previous && (boundsChanged || previous.strand !== feature.strand || (!isCds(previous) && isCds(feature))
     || previous.metadata?.codon_start !== feature.metadata?.codon_start)) {
     delete marked.metadata.phase;
     delete marked.metadata._gffPhases;

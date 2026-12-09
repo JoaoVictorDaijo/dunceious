@@ -57,8 +57,8 @@ count, so an `order()` feature gets no connectors, frameshift junctions, transla
 sequence, and its length reads "N bp in K intervals (not joined)" wherever a length is shown. Its
 intervals are drawn as separate bars that highlight together on hover. GFF3 export writes the
 private attribute `insdc_operator=order` on each row and import reads it back, including for a
-single interval reopened from a project with an explicit operator. Projects saved before
-the field existed get it from their location text on load. Tested against O1 (Biopython 1.88
+single interval reopened from a project with an explicit operator. Project load refuses a
+feature whose retained `order()` text has no stored operator. Tested against O1 (Biopython 1.88
 write-back).
 
 **Owner decision 2026-11-18.** Every selection export omits a CDS clipped down to one part of an
@@ -131,8 +131,8 @@ toggles (#231, #246). A selection marks the kept interval facing anything it dro
 whole interval. 5′/3′ partiality is read from the flags in evaluation order
 (`isFivePrimePartialLocation`, `isThreePrimePartialLocation`), and the details window names it.
 GFF3 writes NCBI partial boundaries for every feature type as described in
-[FMT-11](formats.md#fmt-11-strand-relative-gff3-cds-phase). Projects saved
-before the flags existed get them from their location text on load. Tested against P1 and the 13
+[FMT-11](formats.md#fmt-11-strand-relative-gff3-cds-phase). Project load refuses a
+feature whose retained text has a marker its stored flags lack. Tested against P1 and the 13
 `table2asn` 1.29.324 cases pinned by #278.
 
 ## LOC-5. Between-base sites

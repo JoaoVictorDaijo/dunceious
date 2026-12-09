@@ -190,6 +190,7 @@ it('exports an imported exon turned into a CDS in the frame it translates in, no
   const exon = feat({ type: 'exon', name: 'e', end: 10, metadata: { phase: '1', _gffPhases: '["1"]' } });
   const saved = saveEditedFeature([rec({ id: 'r1', sequence: 'ATGAAACCCT', features: [exon] })], 'r1', 0, { ...exon, type: 'CDS' });
   expect(saved[0].features[0].metadata).not.toHaveProperty('codon_start');
+  expect(saved[0].features[0].metadata).not.toHaveProperty('phase');
   expect(exportToGenBank(saved).text).not.toContain('/codon_start');
   expect(exportToGff3(saved).text.split('\n').find(line => line.split('\t')[2] === 'CDS')?.split('\t')[7]).toBe('0');
 });
