@@ -204,10 +204,8 @@ declare the landmark circular, attachment to a circular record splits the row th
 bounds, strand, phase and ranges, and reports it
 ([FMT-9](formats.md#fmt-9-gff3-attachment-to-the-named-landmark), #332). When that rule changes
 file order on a landmark declared circular in the GFF3, attachment reports the choice.
-Attachment also reports separate in-bounds rows that reach both ends of a
-circular record when no row is extended. Older Dunceious exports used that shape for some
-continuous crossings. Interpreting those rows as separate intervals can change the feature's
-sequence and translation.
+Separate in-bounds rows that reach both ends of a circular record stay separate intervals, as
+GFF3 writes them.
 Private order attributes preserve the written order of disjoint INSDC joins and remote intervals.
 For explicit per-part strands, rows follow evaluation order and `insdc_written_order` carries
 the written ranks of the decoded intervals, including the pieces of an explicit minus-strand wrap.

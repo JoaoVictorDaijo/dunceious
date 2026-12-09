@@ -160,7 +160,7 @@ it('omits a stored rank when exporting a feature from an older project', () => {
   expect(exportToGff3([record]).text).not.toMatch(/[\t;]part=/);
 });
 
-it.each([true, false])('reports in-bounds circular end rows with landmark declaration=%s', declared => {
+it.each([true, false])('reads in-bounds circular end rows as separate intervals with landmark declaration=%s', declared => {
   const { next: [record], warnings } = attach({
     id: 'workspace-circle', name: 'circle', sequence: 'ATGCCCAAATAA', isCircular: true, features: [],
   }, [
@@ -171,7 +171,7 @@ it.each([true, false])('reports in-bounds circular end rows with landmark declar
   const cds = record.features.find(feature => feature.type === 'CDS')!;
   expect.soft(conceptualTranslation(cds, record)).toMatchObject({ status: 'ok', residues: 'MK' });
   expect.soft(cds).toMatchObject({ start: 0, end: 12, segments: [{ start: 0, end: 3 }, { start: 6, end: 12 }] });
-  expect(warnings).toEqual([expect.stringMatching(/workspace-circle.*end-touching.*separate intervals.*older Dunceious.*sequence and translation/i)]);
+  expect(warnings).toEqual([]);
 });
 
 function attachCds(sequence: string, rows: string[], isCircular = false, declareCircular = isCircular) {

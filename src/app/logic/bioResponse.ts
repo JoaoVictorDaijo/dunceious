@@ -303,10 +303,7 @@ export function applyAnnotations(
     if (topology.warning) warnings.push(`${record.id}: ${topology.warning}`);
     if (Object.hasOwn(gffNotices, id)) {
       for (const notice of gffNotices[id]) {
-        if (notice.circularOnly && !record.isCircular) continue;
-        if (notice.circularEnd === undefined || (record.isCircular && notice.circularEnd === record.sequence.length)) {
-          warnings.push(`${record.id}: ${notice.message}`);
-        }
+        if (!notice.circularOnly || record.isCircular) warnings.push(`${record.id}: ${notice.message}`);
       }
     }
     if (wholeSource) {

@@ -585,16 +585,6 @@ export function parseGFF3(content: string): {
       if (circular.has(seqid) && (extendedRows.has(feature) || authoritativeOrder.has(feature))) {
         Object.assign(feature, featureEnvelope(feature, { length: lengths.get(seqid)!, isCircular: true }));
       }
-      const parts = feature.segments!;
-      const end = parts.reduce((max, part) => Math.max(max, part.end), 0);
-      if (!extendedRows.has(feature) && feature.operator !== 'order' && parts.length > 1
-          && parts.some(part => part.start === 0 && part.end < end)
-          && parts.some(part => part.end === end && part.start > 0 && part.start < part.end)) {
-        (notices[seqid] ??= []).push({
-          circularEnd: end,
-          message: `${feature.name} has rows at both ends of the circular landmark, read as separate intervals. Older Dunceious exports used two rows for some origin crossings. If these rows describe one crossing interval, this feature's sequence and translation may be incorrect. GFF3 represents a crossing as one row whose end exceeds the landmark length.`,
-        });
-      }
       finishCdsPhases(feature);
     }
   }

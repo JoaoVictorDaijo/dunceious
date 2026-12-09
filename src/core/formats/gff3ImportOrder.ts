@@ -33,7 +33,6 @@ export interface AnnotationRow {
 
 export interface GffImportNotice {
   circularOnly?: boolean;
-  circularEnd?: number;
   message: string;
 }
 
