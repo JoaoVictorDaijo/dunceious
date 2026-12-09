@@ -207,6 +207,7 @@ it('hides an imported exon phase once the type becomes CDS, since saving drops i
   expect(screen.getByLabelText('Value of phase')).toBeTruthy();
   fireEvent.change(screen.getByDisplayValue('exon'), { target: { value: 'CDS' } });
   expect(screen.queryByLabelText('Value of phase')).toBeNull();
+  expect(screen.getByText(/^Qualifiers/).textContent).toBe('Qualifiers');
 });
 it('keeps ordered repeated code-break rows outside scalar metadata', () => {
   const change = show({ ...editing, feature: { ...editing.feature, type: 'CDS', translationExceptions: ['(pos:1..3,aa:Sec)', '(pos:4..6,aa:Pyl)'] } });

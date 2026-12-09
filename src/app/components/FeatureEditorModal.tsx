@@ -108,6 +108,8 @@ const FeatureEditorModal: React.FC<FeatureEditorModalProps> = ({
 
   const previewNotices: string[] = [];
   const preview = saveEditedFeature(records, recordId, featureIndex, feature, message => previewNotices.push(message)).find(r => r.id === recordId)?.features[featureIndex === -1 ? records.find(r => r.id === recordId)!.features.length : featureIndex];
+  // Saving drops an inherited phase (for example when an edit makes a CDS), so the editor hides it too.
+  const shownRows = rows.filter(row => row.key !== 'phase' || !preview || preview.metadata?.phase !== undefined);
   return (
     <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto custom-scrollbar-pro animate-in fade-in duration-200">
       <div className="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-3xl shadow-2xl p-8 animate-in fade-in zoom-in-95 slide-in-from-bottom-2 duration-300 ease-out my-auto">
@@ -362,7 +364,7 @@ const FeatureEditorModal: React.FC<FeatureEditorModalProps> = ({
           <div>
             <div className="flex justify-between items-center mb-2">
               <label className="text-[10px] font-bold text-slate-500 uppercase">
-                Qualifiers{rows.length > 0 && ` (${rows.length})`}
+                Qualifiers{shownRows.length > 0 && ` (${shownRows.length})`}
               </label>
               <button
                 onClick={() => commitRows([...rows, { id: nextRowId.current++, key: '', value: '' }])}
@@ -372,14 +374,13 @@ const FeatureEditorModal: React.FC<FeatureEditorModalProps> = ({
                 <i className="fas fa-plus mr-1"></i> Add Qualifier
               </button>
             </div>
-            {rows.length === 0 ? (
+            {shownRows.length === 0 ? (
               <p className="text-[10px] text-slate-500 bg-slate-950/50 border border-dashed border-slate-800 rounded-lg px-4 py-3">
                 No qualifiers yet. Add <span className="font-mono text-slate-400">/note</span>, <span className="font-mono text-slate-400">/product</span>, <span className="font-mono text-slate-400">/gene</span>…
               </p>
             ) : (
               <div className="max-h-64 overflow-y-auto stack-y-2 pr-2 custom-scrollbar-pro">
-                {rows.map(row => {
-                  if (row.key === 'phase' && preview && preview.metadata?.phase === undefined) return null;
+                {shownRows.map(row => {
                   const issue = qualifierIssue(row, rows);
                   return (
                     <div key={row.id} className="group bg-slate-950/50 p-2 rounded-lg border border-slate-800/50 hover:border-slate-700 focus-within:border-env/50 transition-colors animate-in fade-in duration-200">
