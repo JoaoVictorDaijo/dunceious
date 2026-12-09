@@ -26,7 +26,7 @@ import { extractCodingSequence, translateSequence } from '@/src/domain/bio/seque
 import { conceptualTranslation } from '@/src/domain/bio/translation';
 import type { SeqRecord } from '@/src/domain/bio/types';
 import { handleBioMessage } from '@/src/workers/handlers/bio';
-import { applyAnnotations } from '../bioResponse';
+import { applyAnnotationsReply } from '../bioResponse';
 
 const fixtureDirectory = 'src/core/formats/__tests__/fixtures/ncbi-gff3/';
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -34,7 +34,7 @@ const read = (path: string) => readFileSync(path, 'utf8');
 function attach(record: SeqRecord, content: string) {
   const response = handleBioMessage({ type: 'PARSE_ANNOTATIONS', filename: 'reference.gff3', content });
   if (response.type !== 'ANNOTATIONS_SUCCESS') throw new Error(JSON.stringify(response));
-  const result = applyAnnotations([{ ...record, features: [] }], response.annotations, response.details, response.idMap, response.gffNotices);
+  const result = applyAnnotationsReply([{ ...record, features: [] }], response);
   expect(result.refusal).toBeUndefined();
   return result;
 }
@@ -160,7 +160,7 @@ it('omits a stored rank when exporting a feature from an older project', () => {
   expect(exportToGff3([record]).text).not.toMatch(/[\t;]part=/);
 });
 
-it.each([true, false])('reports in-bounds circular end rows with landmark declaration=%s', declared => {
+it.each([true, false])('reads in-bounds circular end rows as separate intervals with landmark declaration=%s', declared => {
   const { next: [record], warnings } = attach({
     id: 'workspace-circle', name: 'circle', sequence: 'ATGCCCAAATAA', isCircular: true, features: [],
   }, [
@@ -171,7 +171,7 @@ it.each([true, false])('reports in-bounds circular end rows with landmark declar
   const cds = record.features.find(feature => feature.type === 'CDS')!;
   expect.soft(conceptualTranslation(cds, record)).toMatchObject({ status: 'ok', residues: 'MK' });
   expect.soft(cds).toMatchObject({ start: 0, end: 12, segments: [{ start: 0, end: 3 }, { start: 6, end: 12 }] });
-  expect(warnings).toEqual([expect.stringMatching(/workspace-circle.*end-touching.*separate intervals.*sequence and translation/i)]);
+  expect(warnings).toEqual([]);
 });
 
 function attachCds(sequence: string, rows: string[], isCircular = false, declareCircular = isCircular) {
@@ -355,4 +355,24 @@ it.each([
   const { warnings } = attachCds('ATGCCCAAATAA',
     spans.map(([start, end]) => `${start}\t${end}\t.\t+\t0\tID=end-touching`), circular);
   expect(warnings).toEqual([]);
+});
+
+// NCBI's "Origin-spanning features" example carries only ##sequence-region, so the matched
+// circular record supplies the topology. The oracle is GenBank's /translation.
+it.each([
+  { shape: 'a region row without Is_circular', edit: (row: string) => row.replace('Is_circular=true;', '') },
+  { shape: 'only ##sequence-region', edit: (row: string) => (/\tregion\t/.test(row) ? '' : row) },
+])('matches phiX174 GenBank translations for origin-crossing CDSs with $shape', ({ edit }) => {
+  const { gff, genBank, proteins } = references.phiX174;
+  const { records: [oracle] } = parseGenBank(read(genBank));
+  const content = read(fixtureDirectory + gff).split('\n').map(edit).join('\n');
+  expect(content).not.toContain('Is_circular');
+  const { next: [record], warnings } = attach({ ...oracle, id: 'NC_001422.1' }, content);
+  for (const id of proteins) {
+    const expected = oracle.features.find(feature => feature.metadata?.protein_id === id)?.metadata?.translation;
+    const actual = record.features.find(feature => feature.metadata?.ID === 'cds-' + id)!;
+    const translation = conceptualTranslation(actual, record);
+    expect.soft(translation.status === 'ok' ? translation.residues : translation.reason, id).toBe(expected);
+  }
+  expect(warnings.filter(warning => warning.includes('read as crossing the origin of the circular sequence'))).toHaveLength(1);
 });

@@ -83,10 +83,12 @@ function routeBioMessage(msg: BioWorkerRequest): BioWorkerResponse {
       let parsed: Record<string, AnnotationTrack[] | BioFeature[]>;
       let details: ReturnType<typeof parseGFF3>['details'] = {};
       let gffNotices: ReturnType<typeof parseGFF3>['notices'] | undefined;
+      let gffLandmarks: ReturnType<typeof parseGFF3>['landmarks'] | undefined;
       const parseGff = () => {
         const result = parseGFF3(msg.content);
         details = result.details;
         gffNotices = result.notices;
+        gffLandmarks = result.landmarks;
         return result.features;
       };
       if (ext === 'bed') parsed = parseBED(msg.content, msg.filename);
@@ -97,7 +99,7 @@ function routeBioMessage(msg: BioWorkerRequest): BioWorkerResponse {
       } else {
         parsed = parseBED(msg.content, msg.filename);
       }
-      return { type: 'ANNOTATIONS_SUCCESS', annotations: parsed, details, idMap: msg.idMap, ...(gffNotices && { gffNotices }) };
+      return { type: 'ANNOTATIONS_SUCCESS', annotations: parsed, details, idMap: msg.idMap, ...(gffNotices && { gffNotices }), ...(gffLandmarks && { gffLandmarks }) };
     } catch (error) {
       return { type: 'ERROR', error: (error as Error).message };
     }

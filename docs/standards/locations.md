@@ -127,7 +127,10 @@ Artemis accepts fuzzy syntax. The full import-edit-export lifecycle is unknown e
 interval end keeps its marker (`FeatureSegment.partialStart` for `<`, `partialEnd` for `>`), so
 edits and selection export keep it and GenBank export writes it back. An edit keeps both markers,
 including on the end whose number changed; adding or removing one waits for the feature editor's
-toggles (#231, #246). A selection marks the kept interval facing anything it drops, a cut part or a
+toggles (#231, #246). Alignment transposition carries each marker onto the aligned interval
+that holds its end, including either piece of an origin-crossing split
+([#307](https://github.com/JoaoVictorDaijo/dunceious/issues/307)), so aligned translation reads the
+same 5′/3′ completeness as the record. A selection marks the kept interval facing anything it drops, a cut part or a
 whole interval. 5′/3′ partiality is read from the flags in evaluation order
 (`isFivePrimePartialLocation`, `isThreePrimePartialLocation`), and the details window names it.
 GFF3 writes NCBI partial boundaries for every feature type as described in
@@ -199,11 +202,13 @@ features contribute both origin-side pieces in written order when the record len
 `featureEnvelope` reads that order from `writtenOrder` (LOC-3) even when an edit clears the text.
 GFF3 export writes a contiguous crossing as one row with the landmark length added to the end.
 Import compares unrolled row coordinates when the coordinate-order rule applies, then
-splits the extended row into two origin-side intervals for evaluation. When that rule changes
+splits the extended row into two origin-side intervals for evaluation. When the file does not
+declare the landmark circular, attachment to a circular record splits the row the same way, keeping
+bounds, strand, phase and ranges, and reports it
+([FMT-9](formats.md#fmt-9-gff3-attachment-to-the-named-landmark), #332). When that rule changes
 file order on a landmark declared circular in the GFF3, attachment reports the choice.
-Attachment also reports separate in-bounds rows that reach both ends of a
-circular record when no row is extended. Interpreting those rows as separate intervals can change the feature's
-sequence and translation.
+Separate in-bounds rows that reach both ends of a circular record stay separate intervals, as
+GFF3 writes them.
 Private order attributes preserve the written order of disjoint INSDC joins and remote intervals.
 For explicit per-part strands, rows follow evaluation order and `insdc_written_order` carries
 the written ranks of the decoded intervals, including the pieces of an explicit minus-strand wrap.
