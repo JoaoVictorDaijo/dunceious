@@ -379,6 +379,7 @@ const FeatureEditorModal: React.FC<FeatureEditorModalProps> = ({
             ) : (
               <div className="max-h-64 overflow-y-auto stack-y-2 pr-2 custom-scrollbar-pro">
                 {rows.map(row => {
+                  if (row.key === 'phase' && preview && preview.metadata?.phase === undefined) return null;
                   const issue = qualifierIssue(row, rows);
                   return (
                     <div key={row.id} className="group bg-slate-950/50 p-2 rounded-lg border border-slate-800/50 hover:border-slate-700 focus-within:border-env/50 transition-colors animate-in fade-in duration-200">
