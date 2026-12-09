@@ -42,6 +42,21 @@ changing such an operation, and follow its order of authority: the standard's te
 the recorded rules, then documented practice of the reference tools and major applications. When
 none settles a case, stop and ask. `pnpm standards:fetch` downloads the pinned documents.
 
+## No compatibility with data from earlier versions
+
+Owner rule of 2026-12-09, in force until the owner removes it. Dunceious is in early
+development and no one yet depends on data an earlier version saved, so no project file,
+export or other data an earlier Dunceious version wrote needs to keep working.
+
+- Don't add migrations, readers for older Dunceious formats or private attributes,
+  compatibility shims or fallbacks for such data. When a format Dunceious owns changes, refuse
+  the old version with a message that names it.
+- Code that exists only to read or repair data from earlier versions may be removed.
+- The reverse holds too: an earlier version, such as a browser tab left open across a deploy,
+  need not read data a newer version wrote. Reloading the page recovers.
+- Files from other tools are not covered. Keep accepting the GenBank, GFF3, FASTA and other
+  files the standards allow, as [Scientific rigor](#scientific-rigor-first-priority) requires.
+
 ## Toolchain: pnpm and the pinned Node
 
 Use **pnpm** (`packageManager` in `package.json` selects 11.7.0; a pnpm already on PATH
