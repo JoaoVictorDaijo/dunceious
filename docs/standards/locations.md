@@ -202,12 +202,13 @@ features contribute both origin-side pieces in written order when the record len
 `featureEnvelope` reads that order from `writtenOrder` (LOC-3) even when an edit clears the text.
 GFF3 export writes a contiguous crossing as one row with the landmark length added to the end.
 Import compares unrolled row coordinates when the coordinate-order rule applies, then
-splits the extended row into two origin-side intervals for evaluation. When that rule changes
+splits the extended row into two origin-side intervals for evaluation. When the file does not
+declare the landmark circular, attachment to a circular record splits the row the same way, keeping
+bounds, strand, phase and ranges, and reports it
+([FMT-9](formats.md#fmt-9-gff3-attachment-to-the-named-landmark), #332). When that rule changes
 file order on a landmark declared circular in the GFF3, attachment reports the choice.
-Attachment also reports separate in-bounds rows that reach both ends of a
-circular record when no row is extended. Older Dunceious exports used that shape for some
-continuous crossings. Interpreting those rows as separate intervals can change the feature's
-sequence and translation.
+Separate in-bounds rows that reach both ends of a circular record stay separate intervals, as
+GFF3 writes them.
 Private order attributes preserve the written order of disjoint INSDC joins and remote intervals.
 For explicit per-part strands, rows follow evaluation order and `insdc_written_order` carries
 the written ranks of the decoded intervals, including the pieces of an explicit minus-strand wrap.

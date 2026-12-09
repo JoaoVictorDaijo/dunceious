@@ -18,7 +18,6 @@
  * along with Dunceious.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { splitWrapAround } from '@/src/domain/bio/intervals';
 import { getFeatureStrand } from '@/src/domain/bio/strand';
 import type { BioFeature, RemotePart } from '@/src/domain/bio/types';
 import { parseLocation } from '../genbank/locationParser';
@@ -34,7 +33,6 @@ export interface AnnotationRow {
 
 export interface GffImportNotice {
   circularOnly?: boolean;
-  circularEnd?: number;
   message: string;
 }
 
@@ -71,8 +69,8 @@ function acceptPrivateOrder(group: AnnotationRow[], length: number): boolean {
   if (group.some(({ feature }) => privateOrderKeys.some(key => feature.metadata![key] !== attrs[key]))) return false;
   if (attrs.insdc_interval_strands !== undefined && attrs.insdc_interval_strands !== 'true') return false;
   if (attrs.insdc_parent_strand !== undefined && attrs.insdc_parent_strand !== '+' && attrs.insdc_parent_strand !== '-') return false;
-  const localCount = group.reduce((count, { feature }) => count + (feature.end > length
-    ? splitWrapAround(feature.start, feature.end - length, length).length : 1), 0);
+  // splitExtendedRow always yields two pieces, even for a row covering exactly one turn.
+  const localCount = group.reduce((count, { feature }) => count + (feature.end > length ? 2 : 1), 0);
   const writtenOrder = decodeWrittenOrder(attrs.insdc_written_order, localCount);
   if (attrs.insdc_written_order !== undefined && !writtenOrder) return false;
   const parentOverridesStrand = attrs.insdc_interval_strands === 'true' || writtenOrder

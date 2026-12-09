@@ -20,6 +20,7 @@
 
 import type { BioFeature, FeatureSegment, RemotePart } from '@/src/domain/bio/types';
 import { projectGffRange, type LocationRecord } from '@/src/domain/bio/featureParts';
+import { isOrderLocation } from '@/src/domain/bio/locationFlags';
 
 export function compareCoordinates(a: Pick<BioFeature, 'start' | 'end'>, b: Pick<BioFeature, 'start' | 'end'>): number {
   return a.start - b.start || a.end - b.end;
@@ -76,7 +77,7 @@ function collapseOriginSeam(
     const lowRank = writtenOrder[explicitMinus ? at : at + 1];
     if (first.strand !== second.strand || highRank + 1 !== lowRank
         || high.end !== length || low.start !== 0 || low.end <= 0
-        || high.start <= low.end || high.start >= high.end || high.partialEnd || low.partialStart
+        || high.start < low.end || high.start >= high.end || high.partialEnd || low.partialStart
         || remote.some((part, index) => part.index - index === at + 1)) return false;
     if (phases[at] === '.') return true;
     const reverse = strand === -1 && first.strand === undefined;
@@ -98,7 +99,10 @@ export function gffExportParts(
   },
 ): { segment: FeatureSegment; phase: string }[] {
   const groups = split.filter(parts => parts.length > 0);
-  if (landmark.isCircular && feature.start > feature.end) {
+  // A row covering exactly one turn has a whole-record envelope (GFF3 1.26 columns 4-5). order()
+  // leaves the join between parts uncertain (INSDC FT 11.4 §3.4.2.2), so its parts stay separate rows.
+  const wholeTurn = feature.start === 0 && feature.end === landmark.length;
+  if (landmark.isCircular && !isOrderLocation(feature) && (feature.start > feature.end || wholeTurn)) {
     collapseOriginSeam(groups, landmark.length, feature.strand, phases, writtenOrder, remote);
   }
 

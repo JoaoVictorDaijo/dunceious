@@ -41,7 +41,7 @@ import type {
 import type { LocalFilters, LocalStreamOutcome } from '../core/search/local/stream';
 import type { LocalSearchCounts } from '../core/search/local/selection';
 import type { LocalScoringId } from '../core/search/local/scoring';
-import type { GffImportNotice, GffSourceRegion } from '../core/formats/gff3';
+import type { GffImportNotice, GffLandmark, GffSourceRegion } from '../core/formats/gff3';
 
 // ---------------------------------------------------------------------------
 // Bio Worker — Requests (main → worker)
@@ -151,6 +151,7 @@ export interface AnnotationsSuccessResponse extends BioRequestContext {
   annotations: Record<string, (BioFeature | QuantitativeTrack)[]>;
   details: Record<string, GffSourceRegion>;
   gffNotices?: Record<string, GffImportNotice[]>;
+  gffLandmarks?: Record<string, GffLandmark>;
 }
 
 export interface WorkerErrorResponse extends BioRequestContext {

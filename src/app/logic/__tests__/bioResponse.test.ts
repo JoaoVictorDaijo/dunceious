@@ -287,7 +287,7 @@ describe('import provenance and annotation ownership', () => {
 
   it('keeps the imported region source through GFF3 import and export', () => {
     const parsed = parseGFF3('a\tRefSeq\tregion\t1\t4\t.\t+\t.\tID=a.0;gbkey=Src\na\ttoolX\tgene\t1\t4\t.\t+\t.\tID=g');
-    const result = applyAnnotations([rec({ id: 'a', sequence: 'AAAA' })], parsed.features, parsed.details);
+    const result = applyAnnotations([rec({ id: 'a', sequence: 'AAAA' })], parsed.features, parsed.details, undefined, parsed.notices, parsed.landmarks);
     const columns = exportToGff3(result.next).text.split('\n').filter(line => line && !line.startsWith('#')).map(line => line.split('\t')[1]);
     expect(columns).toEqual(['RefSeq', 'toolX']);
   });
@@ -378,39 +378,38 @@ it('keeps imported provenance and file values intact during an alignment overlay
 it('preserves a matching circular record topology through interchange exports', () => {
   const circular = rec({ id: 'circle', sequence: 'A'.repeat(1000), isCircular: true });
   const gff = parseGFF3('circle\ts\tregion\t1\t1000\t.\t+\t.\tgbkey=Src;Is_circular=true\ncircle\ts\tgene\t901\t1100\t.\t+\t.\tID=wrap');
-  const result = applyAnnotations([circular], gff.features, gff.details);
+  const result = applyAnnotations([circular], gff.features, gff.details, undefined, gff.notices, gff.landmarks);
   expect(result.next[0].isCircular).toBe(true);
   expect(result.next[0].features.find(f => f.type === 'gene')?.segments).toEqual([{ start: 900, end: 1000 }, { start: 0, end: 100 }]);
   expect(exportToGenBank(result.next).text).toMatch(/^LOCUS.*circular/m);
   expect(exportToGff3(result.next).text).toContain('Is_circular=true');
   const absent = parseGFF3('circle\ts\tregion\t1\t1000\t.\t+\t.\tgbkey=Src');
-  expect(applyAnnotations(result.next, absent.features, absent.details).next[0].isCircular).toBe(true);
+  expect(applyAnnotations(result.next, absent.features, absent.details, undefined, absent.notices, absent.landmarks).next[0].isCircular).toBe(true);
   const explicitFalse = parseGFF3('circle\ts\tregion\t1\t1000\t.\t+\t.\tgbkey=Src;Is_circular=false');
-  expect(applyAnnotations(result.next, explicitFalse.features, explicitFalse.details).next[0].isCircular).toBe(true);
+  expect(applyAnnotations(result.next, explicitFalse.features, explicitFalse.details, undefined, explicitFalse.notices, explicitFalse.landmarks).next[0].isCircular).toBe(true);
 });
 
-it('keeps a short circular Src candidate as an annotation without changing topology', () => {
+it('refuses a short Is_circular=true source row whose length differs from the record', () => {
   const gff = parseGFF3('a\ts\tregion\t1\t100\t.\t+\t.\tgbkey=Src;Is_circular=true');
-  const result = applyAnnotations([rec({ id: 'a', sequence: 'A'.repeat(1000) })], gff.features, gff.details);
-  expect(result.next[0].isCircular).toBeUndefined();
-  expect(result.next[0].features[0].type).toBe('region');
+  const result = applyAnnotations([rec({ id: 'a', sequence: 'A'.repeat(1000) })], gff.features, gff.details, undefined, gff.notices, gff.landmarks);
+  expect(result).toMatchObject({ totalAdded: 0, refusal: 'GFF3 landmark a declares Is_circular=true for 100 bases, but sequence a has 1000.' });
 });
 
-it('refuses a wrapped GFF3 feature on a linear target even when the source region length differs', () => {
+it('refuses a circular source region whose length differs from a linear target with a wrapped feature', () => {
   const record: SeqRecord = { id: 'x', name: 'x', sequence: 'AGCTGACCTGAAA', features: [] };
-  const { features, details } = parseGFF3([
+  const { features, details, notices, landmarks } = parseGFF3([
     'x\t.\tregion\t1\t12\t.\t+\t.\tID=x;gbkey=Src;Is_circular=true',
     'x\t.\tgene\t7\t15\t.\t+\t.\tID=wrap',
   ].join('\n'));
-  const result = applyAnnotations([record], features, details);
-  expect(result).toMatchObject({ totalAdded: 0, refusal: 'GFF3 landmark x has a wrapped feature wrap, but sequence x is linear.' });
+  const result = applyAnnotations([record], features, details, undefined, notices, landmarks);
+  expect(result).toMatchObject({ totalAdded: 0, refusal: 'GFF3 landmark x declares Is_circular=true for 12 bases, but sequence x has 13.' });
   expect(result.next[0]).toBe(record);
 });
 
 it('treats GFF-filled historical details as file data and keeps them in every interchange export', () => {
   const imported = applyFastaResponse([], [{ id: 'local', name: 'local', sequence: 'ACGT', features: [] }], false, 'local.fa');
   const gff = parseGFF3('local\ts\tregion\t1\t4\t.\t+\t.\tgbkey=Src;geo_loc_name=USSR;collection_date=March%201914');
-  const record = applyAnnotations(imported.next, gff.features, gff.details).next[0];
+  const record = applyAnnotations(imported.next, gff.features, gff.details, undefined, gff.notices, gff.landmarks).next[0];
   expect(record.fileDetails).toEqual({ location: 'USSR', collectionDate: 'March 1914' });
   expect(readDetails(record)).toEqual(record.fileDetails);
   expect(isDetailEdited(record, 'location')).toBe(false);
@@ -435,7 +434,7 @@ it('attaches standalone annotations using a final sanitized-ID match', () => {
 it('imports non-detail source qualifiers and empty flags from a full-length GFF region', () => {
   const original = rec({ id: 'local', sequence: 'ACGT' });
   const gff = parseGFF3('local\ts\tregion\t1\t4\t.\t+\t.\tgbkey=Src;isolate=K1;strain=S1;environmental_sample=;geo_loc_name=USSR;collection_date=March%201914');
-  const result = applyAnnotations([original], gff.features, gff.details);
+  const result = applyAnnotations([original], gff.features, gff.details, undefined, gff.notices, gff.landmarks);
   expect(result.next[0].features).toHaveLength(1);
   expect(result.next[0].features[0]).toMatchObject({ type: 'source', start: 0, end: 4,
     metadata: { isolate: 'K1', strain: 'S1', environmental_sample: '', geo_loc_name: 'USSR', collection_date: 'March 1914' } });
@@ -450,7 +449,7 @@ it('preserves existing source qualifiers and edited details while adding missing
     features: [{ type: 'source', name: 'original source', start: 0, end: 4, strand: 1,
       metadata: { isolate: 'original', environmental_sample: '', country: 'Atlantis' } }] });
   const gff = parseGFF3('local\ts\tregion\t1\t4\t.\t+\t.\tgbkey=Src;isolate=K1;strain=S1;environmental_sample=true;nat-host=human;geo_loc_name=Egypt;collection-date=2015');
-  const result = applyAnnotations([original], gff.features, gff.details).next[0];
+  const result = applyAnnotations([original], gff.features, gff.details, undefined, gff.notices, gff.landmarks).next[0];
   expect(result.features).toHaveLength(1);
   expect(result.features[0]).toMatchObject({ type: 'source', name: 'original source',
     metadata: { isolate: 'original', strain: 'S1', environmental_sample: '', country: 'Atlantis' } });
@@ -466,7 +465,7 @@ it('creates a source for GFF qualifiers when there are no editable details', () 
   const gene: BioFeature = { type: 'gene', name: 'g', start: 0, end: 3, strand: 1 };
   const original = rec({ id: 'local', sequence: 'ACGT', features: [gene] });
   const gff = parseGFF3('local\ts\tregion\t1\t4\t.\t+\t.\tgbkey=Src;isolate=K1;environmental_sample=');
-  const result = applyAnnotations([original], gff.features, gff.details).next[0];
+  const result = applyAnnotations([original], gff.features, gff.details, undefined, gff.notices, gff.landmarks).next[0];
   expect(result.features[0]).toEqual(gene);
   expect(result.features[1]).toMatchObject({ type: 'source', start: 0, end: 4,
     metadata: { isolate: 'K1', environmental_sample: '' } });
@@ -478,7 +477,7 @@ it('merges list provenance for added source qualifiers while preserving existing
   const original = rec({ id: 'local', sequence: 'ACGT', features: [{ type: 'source', name: 'source', start: 0, end: 4, strand: 1,
     metadata: { note: 'first,second', _gffLists: '{"note":["first","second"]}' } }] });
   const gff = parseGFF3('local\ts\tregion\t1\t4\t.\t+\t.\tgbkey=Src;note=overwrite,other;Dbxref=DB:1,DB:2');
-  const result = applyAnnotations([original], gff.features, gff.details).next[0];
+  const result = applyAnnotations([original], gff.features, gff.details, undefined, gff.notices, gff.landmarks).next[0];
   expect(result.features[0].metadata).toMatchObject({ note: 'first,second', Dbxref: 'DB:1,DB:2' });
   expect(JSON.parse(result.features[0].metadata!._gffLists)).toEqual({ note: ['first', 'second'], Dbxref: ['DB:1', 'DB:2'] });
   const exported = exportToGff3([result]).text;

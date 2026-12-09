@@ -314,8 +314,8 @@ ORIGIN
   const reopened = handleBioMessage({ type: 'PARSE_GENBANK', filename: 'r.gb', content: text });
   if (reopened.type !== 'PARSE_SUCCESS') throw new Error(JSON.stringify(reopened));
   const [genbank] = reopened.records;
-  const { features, details } = parseGFF3(exportToGff3([edited]).text);
-  const gff3 = applyAnnotations([{ ...edited, features: [] }], features, details);
+  const { features, details, notices, landmarks } = parseGFF3(exportToGff3([edited]).text);
+  const gff3 = applyAnnotations([{ ...edited, features: [] }], features, details, undefined, notices, landmarks);
   expect(gff3.refusal).toBeUndefined();
   const project = parseProject(encodeProject([edited]));
   if (!project.ok) throw new Error(project.message);
