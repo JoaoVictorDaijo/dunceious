@@ -174,10 +174,12 @@ it('retains a curated translation supplied only on the second CDS row', () => {
   expect(conceptualTranslation(record.features[0], record)).toMatchObject({ residues: 'MK' });
 });
 
-it('still reads private partial-end markers in existing CDS files', () => {
+it('reads partial ends from NCBI ranges, not from the private attribute earlier versions wrote', () => {
   const record = attachGff({ id: 'r', name: 'r', sequence: 'GTGAAATAA', features: [] },
     'r\ts\tCDS\t1\t9\t.\t+\t0\tID=c;transl_table=11;insdc_partial_start=%3C');
-  expect(conceptualTranslation(record.features[0], record)).toMatchObject({ residues: 'VK' });
+  expect(record.features[0].segments).toEqual([{ start: 0, end: 9 }]);
+  expect(record.features[0].metadata?.insdc_partial_start).toBe('<');
+  expect(conceptualTranslation(record.features[0], record)).toMatchObject({ residues: 'MK' });
 });
 
 it('omits a clipped one-part order CDS from GFF3 and GenBank', () => {
@@ -500,8 +502,7 @@ it.each([
   });
   expect(annotation.writtenOrder).toEqual(ranks);
 
-  const legacy = { ...record, features: [{ ...annotation, writtenOrder: undefined }, ...record.features.slice(1)] };
-  const reopened = reopenProject(legacy);
+  const reopened = reopenProject(record);
   const selected = sliceRecordsBySelection([reopened], 0, 12).records[0];
   expect(selected.features[0].writtenOrder).toEqual(ranks);
   expect(featureFocusTarget(selected, selected.features[0])).toMatchObject(span);

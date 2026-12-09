@@ -148,7 +148,7 @@ it('refuses submission without consent, accepts after agreement, and checks revo
   expect(h.client.submit).toHaveBeenCalledOnce();
 });
 
-it('does not honour an agreement persisted by an earlier version', async () => {
+it('does not honour an agreement found in localStorage', async () => {
   clearAlignConsent();
   window.localStorage.setItem('dunceious.alignConsent', JSON.stringify({ version: 1, acceptedAt: '2026-10-09T12:00:00.000Z' }));
   const h = harness();

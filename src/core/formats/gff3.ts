@@ -424,13 +424,11 @@ function readRows(content: string, regions: Map<string, { start: number; end: nu
     const startLimit = /^\.,(\d+)$/.exec(metadata.start_range ?? '')?.[1];
     const endLimit = /^(\d+),\.$/.exec(metadata.end_range ?? '')?.[1];
     const marks = {
-      ...((startLimit || metadata.insdc_partial_start === '<') && { partialStart: true as const }),
-      ...((endLimit || metadata.insdc_partial_end === '>') && { partialEnd: true as const }),
+      ...(startLimit && { partialStart: true as const }),
+      ...(endLimit && { partialEnd: true as const }),
       ...(startLimit && startLimit !== String(start + 1) && { gffStartRange: { boundary: start, limit: startLimit } }),
       ...(endLimit && endLimit !== String(end) && { gffEndRange: { boundary: end, limit: endLimit } }),
     };
-    delete metadata.insdc_partial_start;
-    delete metadata.insdc_partial_end;
     metadata.source = decodeSource(source);
     metadata.phase = phase;
     if (score !== '.') metadata.score = score;

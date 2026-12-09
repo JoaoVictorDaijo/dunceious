@@ -197,6 +197,18 @@ it('makes phase read-only and directs frame edits to codon_start', () => {
   fireEvent.change(screen.getByLabelText('Value of codon_start'), { target: { value: '3' } });
   expect(change.mock.calls[0][0].feature.metadata).toMatchObject({ phase: '1', codon_start: '3' });
 });
+it('hides an imported exon phase once the type becomes CDS, since saving drops it', () => {
+  const exon = { type: 'exon', name: 'e', start: 0, end: 10, strand: 1 as const, metadata: { phase: '1', _gffPhases: '["1"]' } };
+  function Exon() {
+    const [state, setState] = useState<EditingFeatureState>({ recordId: 'synthetic', featureIndex: 0, feature: exon });
+    return <Editor editing={state} onChange={setState} records={[{ ...records[0], features: [exon] }]} />;
+  }
+  render(<Exon />);
+  expect(screen.getByLabelText('Value of phase')).toBeTruthy();
+  fireEvent.change(screen.getByDisplayValue('exon'), { target: { value: 'CDS' } });
+  expect(screen.queryByLabelText('Value of phase')).toBeNull();
+  expect(screen.getByText(/^Qualifiers/).textContent).toBe('Qualifiers');
+});
 it('keeps ordered repeated code-break rows outside scalar metadata', () => {
   const change = show({ ...editing, feature: { ...editing.feature, type: 'CDS', translationExceptions: ['(pos:1..3,aa:Sec)', '(pos:4..6,aa:Pyl)'] } });
   fireEvent.change(screen.getAllByLabelText('Value of transl_except')[1], { target: { value: '(pos:4..6,aa:Sec)' } });

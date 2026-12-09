@@ -25,10 +25,10 @@ export function createOriginCrossingRecord(): SeqRecord {
     id: 'J02442', name: 'J02442', accession: 'J02442', moleculeType: 'dna',
     sequence: 'ACGT'.repeat(827), isCircular: true,
     features: [
-      { type: 'CDS', name: 'polymerase', start: 2426, end: 1758, strand: 1,
+      { type: 'CDS', name: 'polymerase', start: 2426, end: 1758, strand: 1, operator: 'join',
         segments: [{ start: 2426, end: 3308 }, { start: 0, end: 1758 }],
         locationString: 'join(2427..3308,1..1758)', metadata: { gene: 'pol', product: 'polymerase' } },
-      { type: 'CDS', name: 'envelope', start: 2991, end: 964, strand: 1,
+      { type: 'CDS', name: 'envelope', start: 2991, end: 964, strand: 1, operator: 'join',
         segments: [{ start: 2991, end: 3308 }, { start: 0, end: 964 }],
         locationString: 'join(2992..3308,1..964)', metadata: { gene: 'env', product: 'envelope' } },
       { type: 'CDS', name: 'core', start: 2020, end: 2587, strand: 1,

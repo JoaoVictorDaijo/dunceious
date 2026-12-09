@@ -186,11 +186,13 @@ it.each(['start', 'end', 'strand', 'segments'] as const)('invalidates imported p
   expect(saved.metadata?.codon_start).toBe('2');
 });
 
-it('retains an untouched legacy project phase when saving an unrelated feature name', () => {
-  const feature = feat({ type: 'CDS', name: 'legacy', end: 10, metadata: { phase: '1', _gffPhases: '["1"]' } });
-  const saved = saveEditedFeature([rec({ id: 'r1', sequence: 'AATGAAACCC', features: [feature] })], 'r1', 0, { ...feature, name: 'renamed' });
-  expect(exportToGenBank(saved).text).toContain('/codon_start=2');
-  expect(exportToGff3(saved).text.split('\n').find(line => line.split('\t')[2] === 'CDS')?.split('\t')[7]).toBe('1');
+it('exports an imported exon turned into a CDS in the frame it translates in, not from its row phases', () => {
+  const exon = feat({ type: 'exon', name: 'e', end: 10, metadata: { phase: '1', _gffPhases: '["1"]' } });
+  const saved = saveEditedFeature([rec({ id: 'r1', sequence: 'ATGAAACCCT', features: [exon] })], 'r1', 0, { ...exon, type: 'CDS' });
+  expect(saved[0].features[0].metadata).not.toHaveProperty('codon_start');
+  expect(saved[0].features[0].metadata).not.toHaveProperty('phase');
+  expect(exportToGenBank(saved).text).not.toContain('/codon_start');
+  expect(exportToGff3(saved).text.split('\n').find(line => line.split('\t')[2] === 'CDS')?.split('\t')[7]).toBe('0');
 });
 
 describe('stored CDS product at save (spec oracle)', () => {

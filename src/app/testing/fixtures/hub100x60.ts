@@ -39,12 +39,13 @@ export function createHub100x60(): SeqRecord[] {
       return {
         type, name: `${id}-feature-${featureIndex + 1}`, start, end,
         strand: featureIndex % 2 === 0 ? 1 : -1,
-        locationString: `${partial && featureIndex === 0 ? '<' : ''}${start + 1}..${end}`,
+        ...(partial && featureIndex === 0 && { segments: [{ start, end, partialStart: true as const }] }),
+        locationString: featureIndex % 2 === 0 ? `${partial && featureIndex === 0 ? '<' : ''}${start + 1}..${end}` : `complement(${start + 1}..${end})`,
         metadata: { gene: `gene${featureIndex + 1}`, product: `Fixture product ${featureIndex + 1}`, note: 'fixture-hit', ...(type === 'CDS' ? { codon_start: '1' } : {}) },
       };
     });
     if (recordIndex === 0) annotations[0] = {
-      ...annotations[0], start: 29850, end: 150,
+      ...annotations[0], start: 29850, end: 150, operator: 'join',
       locationString: 'join(29851..30000,1..150)',
       segments: [{ start: 29850, end: 30000 }, { start: 0, end: 150 }],
     };
