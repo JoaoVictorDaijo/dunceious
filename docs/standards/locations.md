@@ -127,7 +127,10 @@ Artemis accepts fuzzy syntax. The full import-edit-export lifecycle is unknown e
 interval end keeps its marker (`FeatureSegment.partialStart` for `<`, `partialEnd` for `>`), so
 edits and selection export keep it and GenBank export writes it back. An edit keeps both markers,
 including on the end whose number changed; adding or removing one waits for the feature editor's
-toggles (#231, #246). A selection marks the kept interval facing anything it drops, a cut part or a
+toggles (#231, #246). Alignment transposition carries each marker onto the aligned interval
+that holds its end, including either piece of an origin-crossing split
+([#307](https://github.com/JoaoVictorDaijo/dunceious/issues/307)), so aligned translation reads the
+same 5′/3′ completeness as the record. A selection marks the kept interval facing anything it drops, a cut part or a
 whole interval. 5′/3′ partiality is read from the flags in evaluation order
 (`isFivePrimePartialLocation`, `isThreePrimePartialLocation`), and the details window names it.
 GFF3 writes NCBI partial boundaries for every feature type as described in
